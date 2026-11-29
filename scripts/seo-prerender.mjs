@@ -8579,16 +8579,18 @@ async function main() {
   const dupKeptByClone = new Map(
     [...dupDropped.entries()].map(([id, info]) => [String(id).toLowerCase(), String(info.keptId).toLowerCase()]),
   );
-  // Слаг → ЖИВОЕ событие: исторический URL, чей хвост совпадает со слагом живой
+  // Слаг → событие этой сборки: исторический URL, чей хвост совпадает со слагом
   // карточки (агрегатор/дедуп пересоздал запись под другим id), ведём не на
-  // городской хаб, а на живую страницу — это то же событие, сменился только id.
+  // городской хаб, а на её страницу — это то же событие, сменился только id.
+  // Берём ВСЕ карточки со страницами (активные + архив + копии по старому URL):
+  // у архивной карточки страница тоже пишется, и её слаг — законная цель.
   const liveSlugMap = new Map();
-  for (const ev of events) {
+  for (const ev of byIdAnyCase.values()) {
     const slugs = [eventSlug(ev, 'ru')];
     if (eventHasEn(ev)) slugs.push(eventSlug(ev, 'en'));
     for (const s of slugs) {
       const k = String(s || '').toLowerCase();
-      if (k) liveSlugMap.set(k, ev);
+      if (k && !liveSlugMap.has(k)) liveSlugMap.set(k, ev);
     }
   }
   let aliasPages = 0;
@@ -8767,7 +8769,7 @@ async function main() {
         const twinName = en && twinEn
           ? (twin.title_en || twin.title || '')
           : (twin.title_ru || twin.title || '');
-        if (twinPath !== twinPath0 && !aliasSeen.has(twinPath0) && locsSet.has(twinUrl)) {
+        if (twinPath !== twinPath0 && !aliasSeen.has(twinPath0)) {
           const twinText = en
             ? `<p>The event page has moved: <a href="/${twinPath}/">${esc(twinName)}</a></p>`
             : `<p>Страница события переехала: <a href="/${twinPath}/">${esc(twinName)}</a></p>`;
