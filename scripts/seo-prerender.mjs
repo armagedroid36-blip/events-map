@@ -103,6 +103,7 @@ if (!SUPABASE_URL || !ANON_KEY) {
 import { eventHasEn, eventPageHref, eventSlug } from '../src/lib/slug.ts';
 import * as liveDupe from './live-dupe-key.mjs';
 import { sourceLinkHtml } from './source-link.mjs';
+import { eventPhotoHtml } from './event-photo.mjs';
 
 // --- Города: те же три, что в config.quickLocations (src/config.ts:46-50),
 // путь = slugify(labelEn) из src/lib/slug.ts: Bali→bali, Da Nang→da-nang,
@@ -4404,7 +4405,7 @@ function eventDescriptionEn(ev, text, category) {
  * после серии добавляется блок «Похожие события»/«Similar events» со ссылками
  * на них; пусто — блока нет.
  */
-function eventSeoHtml(ev, url, lang = 'ru', sibs = [], catLink = null, similar = [], past = false, chrono = null, facts = '') {
+function eventSeoHtml(ev, url, lang = 'ru', sibs = [], catLink = null, similar = [], past = false, chrono = null, facts = '', photo = '') {
   const en = lang === 'en';
   const name = en
     ? ev.title_en || ev.title || ''
@@ -4441,6 +4442,12 @@ function eventSeoHtml(ev, url, lang = 'ru', sibs = [], catLink = null, similar =
       }</p>`,
     );
   }
+  // Видимое фото события: og:image отдавал картинку только соцсетям, на самой
+  // странице тегов <img> не было (замер 1147). photo — уже проверенный живой
+  // URL из eventImage(); логотип-фолбэк и небезопасные URL отсекает
+  // eventPhotoHtml (scripts/event-photo.mjs), alt = название события.
+  const photoHtml = eventPhotoHtml(name, photo, LOGO_URL);
+  if (photoHtml) lines.push(photoHtml);
   if (sd) {
     const dateText = time ? localizedDateTime(sd, time, lang) : (en ? enDate(sd) : ruDate(sd));
     const datetime = time ? `${sd}T${time}` : sd;
@@ -4611,7 +4618,7 @@ function eventPageMetaFor(ev, lang, opts) {
         { hreflang: 'ru', href: enUrl },
         { hreflang: 'x-default', href: `${SITE_URL}/en/` },
       ],
-      bodySeo: eventSeoHtml(ev, url, 'en', sibs, catLink, similar, Boolean(past), chrono, factsEn),
+      bodySeo: eventSeoHtml(ev, url, 'en', sibs, catLink, similar, Boolean(past), chrono, factsEn, image),
     };
   }
   // Заголовок/описание RU-версии — тем же правилом, что localizedText (SPA):
@@ -4649,7 +4656,7 @@ function eventPageMetaFor(ev, lang, opts) {
           { hreflang: 'ru', href: url },
           { hreflang: 'x-default', href: url },
         ],
-    bodySeo: eventSeoHtml(ev, url, 'ru', sibs, catLink, similar, Boolean(past), chrono, factsRu),
+    bodySeo: eventSeoHtml(ev, url, 'ru', sibs, catLink, similar, Boolean(past), chrono, factsRu, image),
   };
 }
 
@@ -8321,7 +8328,7 @@ async function main() {
       ogImage: evImage,
       jsonLd: eventJsonLd(ev, url, 'ru', evImage),
       hreflang: hreflangRu,
-      bodySeo: eventSeoHtml(ev, url, 'ru', sibs, eventCategoryLink(ev, 'ru', cells), similarRu, false, null, factsRu),
+      bodySeo: eventSeoHtml(ev, url, 'ru', sibs, eventCategoryLink(ev, 'ru', cells), similarRu, false, null, factsRu, evImage),
     };
     writePage(activeBaseHtml, path, metaRu);
     activePathMeta.set(path, metaRu);
@@ -8364,7 +8371,7 @@ async function main() {
           { hreflang: 'ru', href: url },
           { hreflang: 'x-default', href: enRoot },
         ],
-        bodySeo: eventSeoHtml(ev, enUrl, 'en', sibs, eventCategoryLink(ev, 'en', cells), similarEn, false, null, factsEn),
+        bodySeo: eventSeoHtml(ev, enUrl, 'en', sibs, eventCategoryLink(ev, 'en', cells), similarEn, false, null, factsEn, evImage),
       };
       writePage(activeBaseHtml, enPath, metaEn);
       activePathMeta.set(enPath, metaEn);
