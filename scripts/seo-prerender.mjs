@@ -102,6 +102,7 @@ if (!SUPABASE_URL || !ANON_KEY) {
 // без перевода, одни цифры) → `event-<первые 8 символов id>`.
 import { eventHasEn, eventPageHref, eventSlug } from '../src/lib/slug.ts';
 import * as liveDupe from './live-dupe-key.mjs';
+import { sourceLinkHtml } from './source-link.mjs';
 
 // --- Города: те же три, что в config.quickLocations (src/config.ts:46-50),
 // путь = slugify(labelEn) из src/lib/slug.ts: Bali→bali, Da Nang→da-nang,
@@ -4489,6 +4490,12 @@ function eventSeoHtml(ev, url, lang = 'ru', sibs = [], catLink = null, similar =
   // своего текста у события нет (fallback, см. eventFactsText). У событий с
   // нормальным описанием блок не меняется.
   if (facts) lines.push(`  <p class="event-facts">${esc(facts)}</p>`);
+  // Путь к источнику/билетам: у живой карточки в SPA кнопка есть (EventCard →
+  // events.website), а в статике ссылки не было вовсе — посетитель и поисковик
+  // не видели, откуда событие. Блок появляется только при непустом и
+  // безопасном адресе (см. scripts/source-link.mjs).
+  const srcLink = sourceLinkHtml(ev, lang);
+  if (srcLink) lines.push(srcLink);
   const series = seriesDatesHtml(sibs, lang);
   if (series) lines.push(series);
   // Похожие события (тот же город + та же категория) — после блока серии
