@@ -8798,9 +8798,35 @@ async function main() {
       const hubMeta = CITY_PAGES.find((c) => c.path === orphanHub);
       const hubUrl = orphanHub ? `${SITE_URL}/${orphanHub}/` : '';
       const orphanPath = `${en ? 'en/' : ''}event/${m[2].toLowerCase()}/${m[3]}`;
-      if (!orphanHub || !hubMeta || !locsSet.has(hubUrl) || aliasSeen.has(orphanPath)
-          || locsSet.has(`${SITE_URL}/${orphanPath}/`)) {
+      if (aliasSeen.has(orphanPath) || locsSet.has(`${SITE_URL}/${orphanPath}/`)) {
         aliasReject(aliasSrc, raw, 'события нет в этой сборке');
+        continue;
+      }
+      if (!orphanHub || !hubMeta || !locsSet.has(hubUrl)) {
+        // Последний резерв: направления в слаге нет, а слаг-двойника тоже нет
+        // (EN-адрес события, у которого EN-версии в сборке не осталось).
+        // Ведём на корень афиши: исторический адрес из выдачи не должен отдавать
+        // 404. Пишется только для URL из списка исторических (aliasSrc).
+        const rootUrl = `${SITE_URL}/`;
+        const rootText = en
+          ? '<p>This event is no longer in the schedule. <a href="/">See all events on the map</a>.</p>'
+          : '<p>Событие больше не в афише. <a href="/">Все события на карте</a>.</p>';
+        pastPagesBuffer.push({
+          path: orphanPath,
+          html: renderPage(pastBaseHtml, {
+            lang: en ? 'en' : 'ru',
+            title: en ? 'Events map' : 'События на карте',
+            description: en ? 'Events on the map' : 'События на карте',
+            canonical: rootUrl,
+            ogTitle: en ? 'Events map' : 'События на карте',
+            ogDescription: en ? 'Events on the map' : 'События на карте',
+            ogUrl: rootUrl,
+            ogImage: LOGO_URL,
+            bodySeo: `<main><h1>${esc(en ? 'Events map' : 'События на карте')}</h1>${rootText}</main>`,
+          }),
+        });
+        aliasSeen.add(orphanPath);
+        aliasOrphanPages += 1;
         continue;
       }
       const orphanText = en
