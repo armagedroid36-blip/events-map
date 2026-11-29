@@ -6465,7 +6465,7 @@ function weekPageHtml({ cityPath, lang, list, cells, catById }) {
     crumbNavHtml(crumbChain, en ? 'Breadcrumbs' : 'Хлебные крошки'),
     `  <h1>${esc(en ? `Events in ${loc} this week` : `События ${loc} на этой неделе`)}</h1>`,
     `  <p>${esc(introParts.join(' '))}</p>`,
-    `  <p class="seo-updated">${en ? 'Updated' : 'Афиша обновлена'}: <time datetime="${TODAY_ISO}">${esc(
+    `  <p class="seo-updated">${en ? 'Data updated' : 'Данные обновлены'}: <time datetime="${TODAY_ISO}">${esc(
       en ? enDate(TODAY_ISO) : ruDate(TODAY_ISO),
     )}</time></p>`,
     `  <h2>${esc(en ? `Events ${range}` : `События ${range}`)}</h2>`,
@@ -6659,39 +6659,82 @@ function todayVenues(list, lang, limit = 3) {
   return out;
 }
 
-/** Title страницы: «События сегодня: Никосия — 25 ноября 2026» (<= 70 знаков). */
+/**
+ * Title страницы «сегодня». Абсолютной даты здесь НЕТ: сборка идёт в 05:10 и
+ * 17:50 UTC, поэтому между полуночью UTC и первой сборкой дня статическая
+ * дата врала на сутки (SPA после гидратации показывал верную — расхождение в
+ * выдаче). Дату дня знает только клиент: applyTodayMeta в src/lib/seo.ts.
+ */
 function todayTitle(cityPath, lang) {
   const en = lang === 'en';
   const name = todayCityName(cityPath, lang);
   return en
-    ? `Events today in ${name} — ${enDate(TODAY_ISO)}`
-    : `События сегодня: ${name} — ${ruDate(TODAY_ISO)}`;
+    ? `Events today in ${name} — what's on | MyPins`
+    : `События сегодня: ${name} — афиша дня | MyPins`;
 }
 
-/** Description 140–160 знаков: дата, число событий, площадки, где смотреть. */
+/**
+ * Description 140–160 знаков без даты: число событий, типы, площадки, где
+ * смотреть. Дату сборки в описание не ставим по той же причине, что и в title.
+ */
 function todayDescription(cityPath, lang, count, venues) {
   const en = lang === 'en';
-  const date = en ? enDate(TODAY_ISO) : ruDate(TODAY_ISO);
   const name = todayCityName(cityPath, lang);
   const where = en ? `in ${name}` : CITY_NAME_RU_LOCATIVE[cityPath] || name;
   const head = en
-    ? `${count} ${count === 1 ? 'event' : 'events'} ${where} on ${date}: concerts, meetups and workshops.`
-    : `${count} ${todayPlural(count)} ${where} ${date}: концерты, встречи и мастер-классы.`;
+    ? `${count} ${count === 1 ? 'event' : 'events'} ${where}: concerts, meetups, workshops and parties.`
+    : `${count} ${todayPlural(count)} ${where}: концерты, встречи, мастер-классы и вечеринки.`;
   const venueText = venues.length
     ? en
       ? ` Venues: ${venues.join(', ')}.`
       : ` Площадки: ${venues.join(', ')}.`
     : '';
   const tail = en ? ' Dates and prices on the MyPins map.' : ' Даты и цены — на карте MyPins.';
-  let text = `${head}${venueText}${tail}`;
-  if (text.length <= 140) {
-    text += en ? ' The list is updated every day.' : ' Афиша обновляется каждый день.';
+  return fitDescription([head, venueText], tail, en);
+}
+
+/**
+ * Довести meta description до 140–160 знаков без дат: между основной частью и
+ * хвостом вставляются короткие фразы (длина подобрана так, чтобы почти всегда
+ * попадать в окно), перебор обрезается по границе слова.
+ */
+function fitDescription(parts, tail, en) {
+  const fillers = en
+    ? [
+        'The list is updated every day and covers all venues in the area.',
+        'Filter by date, category and area on the map.',
+        'Every card shows the venue, the time and the ticket price.',
+        'Concerts, meetups and workshops — all in one place.',
+        'Check the map for what is on right now.',
+      ]
+    : [
+        'Афиша обновляется каждый день и охватывает все площадки города.',
+        'Фильтр по дате, категории и району — на карте.',
+        'В каждой карточке — площадка, время и цена билета.',
+        'Концерты, встречи и мастер-классы — в одном месте.',
+        'Смотрите на карте, что происходит прямо сейчас.',
+      ];
+  // Длинный список площадок не должен вытеснять хвост «Даты и цены — на карте»:
+  // не влезли — основная часть остаётся без площадок.
+  let out = parts.join('');
+  if (out.length + tail.length > 160 && parts.length > 1) out = parts[0];
+  for (const f of fillers) {
+    if (out.length + tail.length >= 140) break;
+    if (out.length + f.length + 1 + tail.length <= 160) out += ` ${f}`;
   }
-  if (text.length > 160) text = snippet(text, 160);
-  if (text.length < 140) {
-    text = `${text}${en ? ' Full list on the map.' : ' Полный список — на карте.'}`.slice(0, 160);
+  if (out.length + tail.length < 140) {
+    const room = 160 - tail.length - out.length;
+    const f = en
+      ? 'Check the map for current events and details.'
+      : 'Смотрите актуальные события и подробности на карте.';
+    if (room >= 12) {
+      const piece = f.slice(0, room);
+      const sp = piece.lastIndexOf(' ');
+      out += ` ${(sp > 8 ? piece.slice(0, sp) : piece).replace(/[\s,;:—–-]+$/, '')}.`;
+    }
   }
-  return text;
+  out += tail;
+  return trimToMax(out, 160);
 }
 
 /** Крошка «Главная → Город → Сегодня» (3 звена, как в JSON-LD). */
@@ -6823,7 +6866,7 @@ function todayPageHtml({ cityPath, lang, list, upcoming, cells }) {
     '<div id="seo-today-block">',
     crumbNavHtml(crumbChain, en ? 'Breadcrumbs' : 'Хлебные крошки'),
     `  <h1>${esc(en ? `Events today in ${name}` : `События сегодня: ${name}`)}</h1>`,
-    `  <p class="seo-today-date">${en ? 'Date' : 'Дата'}: <time datetime="${TODAY_ISO}">${esc(date)}</time></p>`,
+    `  <p class="seo-today-date">${en ? 'Data updated' : 'Данные обновлены'}: <time datetime="${TODAY_ISO}">${esc(date)}</time></p>`,
     `  <p>${esc(introParts.join(' '))}</p>`,
   ];
   if (list.length) {
@@ -7593,18 +7636,24 @@ async function main() {
     const listRu = weekCityEvents(events, c.path, 'ru').slice(0, WEEK_LIST_LIMIT);
     if (listRu.length < WEEK_MIN_EVENTS) continue;
     const locRu = CITY_NAME_RU_LOCATIVE[c.path];
-    const rangeRu = weekRangeRu(TODAY_ISO, weekEndIso());
+    const nameRu = CAT_CITY_CRUMB_RU[c.path] || c.path;
     const url = `${SITE_URL}/${c.path}/this-week/`;
     const enUrl = `${SITE_URL}/en/${c.path}/this-week/`;
     const blockRu = weekPageHtml({ cityPath: c.path, lang: 'ru', list: listRu, cells, catById });
     const factsRu = weekFacts(listRu, 'ru', cells, c.path, catById);
-    const descRu = snippet(
-      `${listRu.length} событий ${locRu} ${rangeRu}: ${factsRu.catNames.join(', ') || 'концерты, встречи, мастер-классы'}. ` +
-        (factsRu.venues.length ? `Площадки: ${factsRu.venues.join(', ')}. ` : '') +
-        (factsRu.free ? `Бесплатных: ${factsRu.free}.` : 'Цены в карточках.'),
-      160,
+    // Диапазон недели в title/description не ставим: статика собирается в
+    // 05:10/17:50 UTC, и до первой сборки дня окно сдвинуто на сутки назад
+    // относительно SPA. Диапазон остаётся в h2 и первом абзаце (дата данных).
+    const descRu = fitDescription(
+      [
+        `${listRu.length} ${todayPlural(listRu.length)} ${locRu}: ${factsRu.catNames.join(', ') || 'концерты, встречи и мастер-классы'}.`,
+        factsRu.venues.length ? ` Площадки: ${factsRu.venues.join(', ')}.` : '',
+        factsRu.free ? ` Бесплатных: ${factsRu.free}.` : '',
+      ],
+      ' Даты и цены — на карте MyPins.',
+      false,
     );
-    const titleRu = snippet(`События ${locRu} на этой неделе: ${rangeRu} | MyPins`, 65);
+    const titleRu = `События на этой неделе: ${nameRu} — афиша | MyPins`;
     const listEn = weekCityEvents(events, c.path, 'en').slice(0, WEEK_LIST_LIMIT);
     const hasEn = listEn.length >= WEEK_MIN_EVENTS;
     writePage(baseHtml, `${c.path}/this-week`, {
@@ -7644,16 +7693,18 @@ async function main() {
 
     if (hasEn) {
       const locEn = CAT_CITY_NAME_EN[c.path] || c.path;
-      const rangeEn = weekRangeEn(TODAY_ISO, weekEndIso());
       const blockEn = weekPageHtml({ cityPath: c.path, lang: 'en', list: listEn, cells, catById });
       const factsEn = weekFacts(listEn, 'en', cells, c.path, catById);
-      const descEn = snippet(
-        `${listEn.length} events in ${locEn} from ${rangeEn}: ${factsEn.catNames.join(', ') || 'concerts, meetups, workshops'}. ` +
-          (factsEn.venues.length ? `Venues: ${factsEn.venues.join(', ')}. ` : '') +
-          (factsEn.free ? `${factsEn.free} free events.` : 'Prices on each card.'),
-        160,
+      const descEn = fitDescription(
+        [
+          `${listEn.length} ${listEn.length === 1 ? 'event' : 'events'} in ${locEn}: ${factsEn.catNames.join(', ') || 'concerts, meetups, workshops'}.`,
+          factsEn.venues.length ? ` Venues: ${factsEn.venues.join(', ')}.` : '',
+          factsEn.free ? ` Free events: ${factsEn.free}.` : '',
+        ],
+        ' Dates and prices on the MyPins map.',
+        true,
       );
-      const titleEn = snippet(`Events in ${locEn} this week: ${rangeEn} | MyPins`, 65);
+      const titleEn = `Events this week in ${locEn} — what's on | MyPins`;
       writePage(baseHtml, `en/${c.path}/this-week`, {
         lang: 'en',
         title: titleEn,
