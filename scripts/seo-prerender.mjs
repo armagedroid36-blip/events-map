@@ -3429,6 +3429,7 @@ const ORPHAN_HUB_KEYS = [
   ['larnaca', 'larnaca'], ['limassol', 'limassol'], ['nicosia', 'nicosia'],
   ['paphos', 'paphos'], ['pafos', 'paphos'], ['cyprus', 'cyprus'],
   ['seminyak', 'bali'], ['canggu', 'bali'], ['changgu', 'bali'], ['ubud', 'bali'],
+  ['nuanu', 'bali'],
   ['sanur', 'bali'], ['jimbaran', 'bali'], ['pecatu', 'bali'], ['uluwatu', 'bali'],
   ['kuta', 'bali'], ['denpasar', 'bali'], ['amed', 'bali'], ['lovina', 'bali'],
   ['bali', 'bali'],
