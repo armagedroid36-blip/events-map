@@ -3410,6 +3410,39 @@ function loadLegacySlugUrls() {
  */
 const ALIAS_REGISTRY_MAX = 10000;
 
+/**
+ * Городской хаб для ИСТОРИЧЕСКОГО URL события, которого в этой сборке нет
+ * вовсе (снятое/архивное задолго до окна). Цели для canonical нет, поэтому
+ * раньше адрес оставался 404, хотя Google держит его в индексе и тратит на
+ * него краулинг (1153: 9 из 60 GSC-URL — архивные вечера Savaya Bali).
+ * Хаб вычисляется по слагу (геофокус проекта), alias → путь городской страницы.
+ * Порядок важен: сначала длинные составные ключи (da-nang раньше dang), иначе
+ * «da-nang» распознается как «dang»-хвост. Городки Кипра сводятся к «cyprus»:
+ * отдельных страниц у них нет.
+ */
+const ORPHAN_HUB_KEYS = [
+  ['nha-trang', 'nha-trang'], ['nhatrang', 'nha-trang'],
+  ['da-nang', 'da-nang'], ['danang', 'da-nang'],
+  ['koh-samui', 'bali'],
+  ['ayia-napa', 'cyprus'], ['agia-napa', 'cyprus'], ['ayianapa', 'cyprus'],
+  ['protaras', 'cyprus'], ['paralimni', 'cyprus'], ['famagusta', 'cyprus'],
+  ['larnaca', 'larnaca'], ['limassol', 'limassol'], ['nicosia', 'nicosia'],
+  ['paphos', 'paphos'], ['pafos', 'paphos'], ['cyprus', 'cyprus'],
+  ['seminyak', 'bali'], ['canggu', 'bali'], ['changgu', 'bali'], ['ubud', 'bali'],
+  ['sanur', 'bali'], ['jimbaran', 'bali'], ['pecatu', 'bali'], ['uluwatu', 'bali'],
+  ['kuta', 'bali'], ['denpasar', 'bali'], ['amed', 'bali'], ['lovina', 'bali'],
+  ['bali', 'bali'],
+];
+
+/** Путь городского хаба по слагу исторического URL либо '' (не распознан). */
+function orphanHubFromSlug(slug) {
+  const s = `-${String(slug || '').toLowerCase()}-`;
+  for (const [alias, hub] of ORPHAN_HUB_KEYS) {
+    if (s.includes(`-${alias}-`)) return hub;
+  }
+  return '';
+}
+
 /** Путь из реестра в каноническом виде (без домена, query/hash и слэшей по
  *  краям) либо '' — если запись непригодна. */
 function normalizeAliasPath(raw) {
@@ -8546,6 +8579,7 @@ async function main() {
     [...dupDropped.entries()].map(([id, info]) => [String(id).toLowerCase(), String(info.keptId).toLowerCase()]),
   );
   let aliasPages = 0;
+  let aliasOrphanPages = 0;   // URL события вне сборки → алиас на городской хаб
   let aliasCategoryPages = 0;
   let aliasAutoCategory = 0;   // EN-алиасы RU-only ячеек (пишутся автоматически)
   const aliasSeen = new Set();
@@ -8706,7 +8740,36 @@ async function main() {
     const en = Boolean(m[1]);
     const ev = byIdAnyCase.get(m[2].toLowerCase());
     if (!ev) {
-      aliasReject(aliasSrc, raw, 'события нет в этой сборке');
+      // Исторический URL события, которого в сборке нет вовсе: canonical ведём
+      // на городской хаб из слага (см. orphanHubFromSlug). Иначе адрес 404.
+      const orphanHub = orphanHubFromSlug(m[3]);
+      const hubMeta = CITY_PAGES.find((c) => c.path === orphanHub);
+      const hubUrl = orphanHub ? `${SITE_URL}/${orphanHub}/` : '';
+      const orphanPath = `${en ? 'en/' : ''}event/${m[2].toLowerCase()}/${m[3]}`;
+      if (!orphanHub || !hubMeta || !locsSet.has(hubUrl) || aliasSeen.has(orphanPath)
+          || locsSet.has(`${SITE_URL}/${orphanPath}/`)) {
+        aliasReject(aliasSrc, raw, 'события нет в этой сборке');
+        continue;
+      }
+      const orphanText = en
+        ? `<p>This event is no longer in the schedule. All events of the destination: <a href="/${orphanHub}/">${esc(hubMeta.title)}</a>.</p>`
+        : `<p>Событие больше не в афише. Все события направления: <a href="/${orphanHub}/">${esc(hubMeta.title)}</a>.</p>`;
+      pastPagesBuffer.push({
+        path: orphanPath,
+        html: renderPage(pastBaseHtml, {
+          lang: en ? 'en' : 'ru',
+          title: hubMeta.title,
+          description: hubMeta.description,
+          canonical: hubUrl,
+          ogTitle: hubMeta.title,
+          ogDescription: hubMeta.description,
+          ogUrl: hubUrl,
+          ogImage: LOGO_URL,
+          bodySeo: `<main><h1>${esc(hubMeta.title)}</h1>${orphanText}</main>`,
+        }),
+      });
+      aliasSeen.add(orphanPath);
+      aliasOrphanPages += 1;
       continue;
     }
     const hasEn = eventHasEn(ev);
@@ -8775,6 +8838,9 @@ async function main() {
     `  страниц-алиасов «город × категория» (гейт не пройден): ${aliasCategoryPages} `
     + `(EN-адреса RU-only ячеек ${aliasAutoCategory}, реестр ${aliasRegistryCategory})`,
   );
+  if (aliasOrphanPages) {
+    console.log(`  страниц-алиасов исторических URL вне сборки (→ городской хаб): ${aliasOrphanPages}`);
+  }
   if (aliasRejects.size) {
     const total = [...aliasRejects.values()].reduce((a, b) => a + b, 0);
     console.log(
