@@ -8579,6 +8579,18 @@ async function main() {
   const dupKeptByClone = new Map(
     [...dupDropped.entries()].map(([id, info]) => [String(id).toLowerCase(), String(info.keptId).toLowerCase()]),
   );
+  // Слаг → ЖИВОЕ событие: исторический URL, чей хвост совпадает со слагом живой
+  // карточки (агрегатор/дедуп пересоздал запись под другим id), ведём не на
+  // городской хаб, а на живую страницу — это то же событие, сменился только id.
+  const liveSlugMap = new Map();
+  for (const ev of events) {
+    const slugs = [eventSlug(ev, 'ru')];
+    if (eventHasEn(ev)) slugs.push(eventSlug(ev, 'en'));
+    for (const s of slugs) {
+      const k = String(s || '').toLowerCase();
+      if (k) liveSlugMap.set(k, ev);
+    }
+  }
   let aliasPages = 0;
   let aliasOrphanPages = 0;   // URL события вне сборки → алиас на городской хаб
   let aliasCategoryPages = 0;
@@ -8741,6 +8753,43 @@ async function main() {
     const en = Boolean(m[1]);
     const ev = byIdAnyCase.get(m[2].toLowerCase());
     if (!ev) {
+      // Хвост URL совпал со слагом ЖИВОГО события — это тот же адрес события,
+      // у которого сменился id (дедуп/пересоздание записи). Алиас ведём на
+      // живую страницу, а не на городской хаб: хаб теряет адрес события.
+      const twin = liveSlugMap.get(String(m[3]).toLowerCase());
+      const twinPath0 = `${en ? 'en/' : ''}event/${m[2].toLowerCase()}/${m[3]}`;
+      if (twin) {
+        const twinEn = eventHasEn(twin);
+        const twinPath = en && twinEn
+          ? `en/event/${twin.id}/${eventSlug(twin, 'en')}`
+          : `event/${twin.id}/${eventSlug(twin, 'ru')}`;
+        const twinUrl = `${SITE_URL}/${twinPath}/`;
+        const twinName = en && twinEn
+          ? (twin.title_en || twin.title || '')
+          : (twin.title_ru || twin.title || '');
+        if (twinPath !== twinPath0 && !aliasSeen.has(twinPath0) && locsSet.has(twinUrl)) {
+          const twinText = en
+            ? `<p>The event page has moved: <a href="/${twinPath}/">${esc(twinName)}</a></p>`
+            : `<p>Страница события переехала: <a href="/${twinPath}/">${esc(twinName)}</a></p>`;
+          pastPagesBuffer.push({
+            path: twinPath0,
+            html: renderPage(pastBaseHtml, {
+              lang: en ? 'en' : 'ru',
+              title: twinName || 'Event',
+              description: twinName || '',
+              canonical: twinUrl,
+              ogTitle: twinName,
+              ogDescription: twinName,
+              ogUrl: twinUrl,
+              ogImage: LOGO_URL,
+              bodySeo: `<main><h1>${esc(twinName)}</h1>${twinText}</main>`,
+            }),
+          });
+          aliasSeen.add(twinPath0);
+          aliasOrphanPages += 1;
+          continue;
+        }
+      }
       // Исторический URL события, которого в сборке нет вовсе: canonical ведём
       // на городской хаб из слага (см. orphanHubFromSlug). Иначе адрес 404.
       const orphanHub = orphanHubFromSlug(m[3]);
