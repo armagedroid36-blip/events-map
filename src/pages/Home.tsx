@@ -23,7 +23,7 @@ import { navigate, slugify } from '../lib/navigate';
 import { eventHasEn, eventSlug } from '../lib/slug';
 import { seriesSiblings } from '../lib/series';
 import { similarEvents } from '../lib/similar';
-import { addDaysIso, nextOccurrenceDate } from '../lib/recurrence';
+import { addDaysIso, isFinishedEvent, nextOccurrenceDate } from '../lib/recurrence';
 import { formatDate, isArchiveIndexable, todayIso } from '../lib/dates';
 import { cityCrumbLabel, cityCrumbLabelLocative, cityPageHref, cityPath } from '../lib/address';
 import type { CityPath } from '../lib/address';
@@ -1107,10 +1107,17 @@ export default function Home({
   }, [filters.city, filters.categoryId, cells, loading, selected, formOpen, seoLang]);
 
   // Применение фильтров: категория, период, город, ключевые слова
-  const visible = useMemo(() => events.filter((ev) => eventMatchesFilters(ev, filters)), [
-    events,
-    filters,
-  ]);
+  // Отсев ЗАВЕРШЁННЫХ событий (beta 1.46): карточка может остаться active в
+  // базе, пока сбор не заархивировал прошедшее; в списке «Ближайшие события»
+  // такие вставали ПЕРВЫМИ (nextOccurrenceDate у разового = start_date в
+  // прошлом) с плашкой «прошло» — на 30.11 так было ~30% первой порции.
+  // Обещание сайта («past events are removed from the map») держим на клиенте.
+  const visible = useMemo(() => {
+    const today = todayIso();
+    return events.filter(
+      (ev) => eventMatchesFilters(ev, filters) && !isFinishedEvent(ev, today),
+    );
+  }, [events, filters]);
 
   // Маркеры карты на СТРАНИЦЕ СОБЫТИЯ (beta 1.18): раньше MapView получал весь
   // снимок (181 КБ, 1 069 маркеров) — на телефоне это десятки тысяч DOM-узлов

@@ -73,6 +73,25 @@ export function nextOccurrenceDate(
   return first;
 }
 
+/**
+ * Событие ЗАВЕРШИЛОСЬ: последний день в прошлом и у серии больше нет будущих
+ * вхождений. Разовое — последний день `end_date || start_date`; регулярное —
+ * только когда nextOccurrenceDate тоже отдаёт прошедшую дату (у серии с
+ * прошедшим end_date горизонт +90 дней, т.е. бессрочная — не завершена).
+ * Нужен для отсева из списка/маркеров/счётчика: карточка может остаться active
+ * в базе (архивацию делает сбор), но выдавать её как предстоящее нельзя —
+ * иначе прошедшие занимают первые позиции «Ближайших событий».
+ */
+export function isFinishedEvent(
+  ev: { recurrence?: Recurrence | null; start_date: string; end_date?: string | null },
+  todayIsoDate: string,
+): boolean {
+  const last = ev.end_date || ev.start_date;
+  if (!last || last >= todayIsoDate) return false;
+  if (ev.recurrence) return nextOccurrenceDate(ev, todayIsoDate) < todayIsoDate;
+  return true;
+}
+
 /** Человеческий текст повтора для карточки/списка; null — разовое событие. */
 export function recurrenceLabel(
   ev: { recurrence?: Recurrence | null; end_date?: string },
