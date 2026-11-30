@@ -994,7 +994,12 @@ async function main() {
         let p = await extractPrice(post.text, ch.city);
         if (!p) {
           const rp = parsePrice(post.text);
-          if (rp != null) p = { price: rp, currency: null, free: false, donation: false };
+          // Валюта в тексте не названа: для Вьетнама суммы от 1000 — это донги
+          // (200000 VND), поэтому код берём из города. Мелкие суммы (200/500)
+          // неоднозначны — оставляем валюту пустой, а не выдумываем.
+          const vn = /^(нячанг|дананг|нha.?trang|da.?nang)/i.test(String(ch.city || ''));
+          const fallbackCurrency = rp != null && rp >= 1000 && vn ? 'vnd' : null;
+          if (rp != null) p = { price: rp, currency: fallbackCurrency, free: false, donation: false };
         }
         // Категория: LLM точнее в спорных случаях; при ошибке/без ключа — старая логика
         const llmCat = await extractCategory(post.text, ch.city);

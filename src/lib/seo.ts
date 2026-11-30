@@ -1077,9 +1077,10 @@ export function eventFactsText(
     : place.toLowerCase() === cityRaw.toLowerCase();
   // 4. цена — та же семантика, что в статическом блоке
   const price = ev.price != null ? Number(ev.price) : null;
-  const currency = (ev.currency ? ev.currency : 'usd').toUpperCase();
+  // Валюта неизвестна — код не выдумываем (200000 VND печаталось как «200000 USD»)
+  const currency = ev.currency ? String(ev.currency).toUpperCase() : '';
   let priceVal = '';
-  if (price != null && price > 0) priceVal = `${price} ${currency}`;
+  if (price != null && price > 0) priceVal = `${price} ${currency}`.trim();
   else if (ev.donation) priceVal = t.donation;
   else if (price === 0) priceVal = t.free;
   // Хвост описания: дата, место, цена. Дата и цена не режутся никогда —

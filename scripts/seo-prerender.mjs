@@ -4316,13 +4316,11 @@ function eventFactsText(ev, lang, opts = {}) {
   const placeIsCity = en
     ? !place || factsPlaceKey(place) === factsPlaceKey(cityPart)
     : place.toLowerCase() === cityRaw.toLowerCase();
-  // 4. цена — та же семантика, что в eventSeoHtml
+  // 4. цена — та же семантика, что в eventSeoHtml; валюту не выдумываем
   const price = ev.price != null ? Number(ev.price) : null;
-  const currency = (
-    typeof ev.currency === 'string' && ev.currency ? ev.currency : 'usd'
-  ).toUpperCase();
+  const currency = typeof ev.currency === 'string' && ev.currency ? ev.currency.toUpperCase() : '';
   let priceVal = '';
-  if (price != null && price > 0) priceVal = `${price} ${currency}`;
+  if (price != null && price > 0) priceVal = `${price} ${currency}`.trim();
   else if (Boolean(ev.donation)) priceVal = t.donation;
   else if (price === 0) priceVal = t.free;
   // Хвост описания: дата, место, цена. Дата и цена не режутся никогда —
@@ -4451,9 +4449,7 @@ function eventSeoHtml(ev, url, lang = 'ru', sibs = [], catLink = null, similar =
   const cityL = cityLabel(ev.city, lang);
   const address = typeof ev.address === 'string' ? ev.address.trim() : '';
   const price = ev.price != null ? Number(ev.price) : null;
-  const currency = (
-    typeof ev.currency === 'string' && ev.currency ? ev.currency : 'usd'
-  ).toUpperCase();
+  const currency = typeof ev.currency === 'string' && ev.currency ? ev.currency.toUpperCase() : '';
   const donation = Boolean(ev.donation);
   const text = en
     ? ev.description_en || ev.description || ev.description_ru || ''
@@ -6366,8 +6362,9 @@ function weekCityEvents(allEvents, cityPath, lang = 'ru') {
 function weekPriceText(ev, lang) {
   const en = lang === 'en';
   const price = ev.price != null ? Number(ev.price) : null;
-  const currency = (typeof ev.currency === 'string' && ev.currency ? ev.currency : 'usd').toUpperCase();
-  if (price != null && price > 0) return `${price} ${currency}`;
+  // Валюта неизвестна — код НЕ выдумываем (иначе вьетнамские суммы печатались «200000 USD»)
+  const currency = typeof ev.currency === 'string' && ev.currency ? ev.currency.toUpperCase() : '';
+  if (price != null && price > 0) return `${price} ${currency}`.trim();
   if (Boolean(ev.donation)) return en ? 'Donation' : 'Донат';
   if (price === 0) return en ? 'Free' : 'Бесплатно';
   return '';

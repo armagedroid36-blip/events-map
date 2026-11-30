@@ -59,7 +59,10 @@ const CURRENCY_SYMBOLS: Record<string, string> = {
 /** Цена в читаемом виде: «Бесплатно» или «$50 USD» */
 export function formatPrice(price?: number | null, currency?: string | null): string | null {
   if (price == null) return null;
-  const code = (currency || 'usd').toUpperCase();
+  // Валюты нет в данных (карточки без currency из TG-фолбэка) — код НЕ выдумываем,
+  // иначе «200000» из Нячанга печатается как «$200,000 USD».
+  if (!currency) return Number(price).toLocaleString('en-US');
+  const code = currency.toUpperCase();
   const sym = CURRENCY_SYMBOLS[code.toLowerCase()] || '';
   return `${sym}${Number(price).toLocaleString('en-US')} ${code}`.trim();
 }
