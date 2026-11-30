@@ -8458,11 +8458,11 @@ async function main() {
   let pastNoChrono = 0;
   const pastPathMeta = new Map(); // canonical path → meta (для алиасов)
   const pastPagesBuffer = []; // {path, html} — запись одной пачкой (см. writePagesParallel)
-  // URL, по которым в этой сборке написана РЕАЛЬНАЯ страница события (включая
-  // pageOnly-копии дедупа, которых нет в locs). Алиас на такой адрес писать
-  // нельзя: он перезаписывал живую страницу (на проде 29.11 так терялись
-  // hreflang и sitemap у 28 URL). locsSet знает только карту сайта — этот набор
-  // закрывает страницы вне её.
+  // Индексируемые страницы, написанные этой сборкой (== locs, плюс страховка):
+  // алиас на такой адрес писать нельзя — он перезаписывал живую страницу, и она
+  // теряла hreflang (28 URL на проде 29.11.2026). Страницы ВНЕ окна
+  // индексируемости (noindex) в набор не входят: для них алиас допустим, и
+  // реестр алиасов не должен худеть на пустом месте.
   const writtenPageUrls = new Set();
   // Архивные страницы собираются из базы с CSS-ссылкой (см. baseWithCssLink):
   // их ~2500, встроенный CSS утроил бы и вес dist, и время сборки.
@@ -8519,7 +8519,6 @@ async function main() {
     if (testPageOnlyIds.has(evIdLower)) metaRu.noindex = true;
     pastPagesBuffer.push({ path, html: renderPage(pastBaseHtml, metaRu) });
     pastPathMeta.set(path, metaRu);
-    writtenPageUrls.add(url);
     // Страница архивного события не меняется после его даты — это и есть lastmod
     lastmods.set(url, eventLastDay(ev) ?? TODAY_ISO);
     // Консолидированная страница (canonical ведёт на другую) в sitemap не
@@ -8535,6 +8534,7 @@ async function main() {
     }
     if (inSitemap) {
       locs.push(url);
+      writtenPageUrls.add(url);
       pastInSitemap += 1;
     }
     pastRuPages += 1;
@@ -8559,10 +8559,10 @@ async function main() {
       if (testPageOnlyIds.has(evIdLower)) metaEn.noindex = true;
       pastPagesBuffer.push({ path: enPath, html: renderPage(pastBaseHtml, metaEn) });
       pastPathMeta.set(enPath, metaEn);
-      writtenPageUrls.add(enUrl);
       lastmods.set(enUrl, eventLastDay(ev) ?? TODAY_ISO);
       if (inSitemap) {
         locs.push(enUrl);
+        writtenPageUrls.add(enUrl);
         hreflangPairs.set(url, enUrl);
       }
       pastEnPages += 1;
