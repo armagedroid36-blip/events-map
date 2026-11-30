@@ -7153,10 +7153,27 @@ async function main() {
   );
   const allPastPages = [...allPast, ...pageOnlyPast];
   const pageOnlyIds = new Set(pageOnlyPast.map((ev) => String(ev.id).toLowerCase()));
+  // Тестовые записи (мусор в БД, а не событие) — их страница нужна только чтобы
+  // старый URL не отдавал 404, поэтому всегда noindex и никогда в sitemap.
+  // Копии, снятые дедупом, — другое дело: их страницы полноценные архивные, и
+  // если событие в окне индексируемости (ARCHIVE_INDEX_WINDOW_DAYS), они обязаны
+  // быть в sitemap с парой hreflang — иначе получается индексируемая страница
+  // с self-canonical вне карты сайта (на проде 29.11 таких было 28: 14 событий
+  // × RU/EN). Тестовые записи из pageOnlyPast отсекаются ниже по этому набору.
+  const testPageOnlyIds = new Set(skippedTest.map((s) => String(s.ev.id).toLowerCase()));
   console.log(
     `  снято санитарией всего ${pageOnlyCandidates.length} записей; из них URL в списке GSC — ${pageOnlyPast.length}` +
-      ' (страницы будут 200 впервые/снова, вне sitemap и вне блоков)',
+      ' (страницы будут 200 впервые/снова; копии дедупа в окне — в sitemap, тестовые — noindex)',
   );
+  // Страницы «ради старого URL» (pageOnly) из консолидации архивных дублей
+  // ИСКЛЮЧЕНЫ: их keeper уже определён дедупом (dupKeptByClone), и второй
+  // матчер-кластер мог выбрать keeper'ом саму копию — тогда canonical ходил по
+  // кругу (копия → главная копия → копия), а страница-алиас перезаписывала
+  // живую страницу. Один источник истины: дедуп.
+  const clusterInput = [
+    ...events,
+    ...allPastPages.filter((ev) => !pageOnlyIds.has(String(ev.id).toLowerCase())),
+  ];
 
   // --- Консолидация архивных дублей: кластеры по ЖИВЫМ и АРХИВНЫМ карточкам ---
   // Прежний поиск keeper'а шёл только по liveByDay (живые карточки). Частый
@@ -7173,7 +7190,7 @@ async function main() {
   const liveIdSet = new Set(events.map((ev) => String(ev.id).toLowerCase()));
   const dupeIndex = new Map(); // dayKey → карточки (живые + архивные)
   const dupeById = new Map(); // id (lower) → карточка
-  for (const ev of [...events, ...allPastPages]) {
+  for (const ev of clusterInput) {
     if (!ev || typeof ev.id !== 'string') continue;
     const k = liveDupe.dayKey(ev);
     if (!dupeIndex.has(k)) dupeIndex.set(k, []);
@@ -8441,6 +8458,12 @@ async function main() {
   let pastNoChrono = 0;
   const pastPathMeta = new Map(); // canonical path → meta (для алиасов)
   const pastPagesBuffer = []; // {path, html} — запись одной пачкой (см. writePagesParallel)
+  // URL, по которым в этой сборке написана РЕАЛЬНАЯ страница события (включая
+  // pageOnly-копии дедупа, которых нет в locs). Алиас на такой адрес писать
+  // нельзя: он перезаписывал живую страницу (на проде 29.11 так терялись
+  // hreflang и sitemap у 28 URL). locsSet знает только карту сайта — этот набор
+  // закрывает страницы вне её.
+  const writtenPageUrls = new Set();
   // Архивные страницы собираются из базы с CSS-ссылкой (см. baseWithCssLink):
   // их ~2500, встроенный CSS утроил бы и вес dist, и время сборки.
   const pastBaseHtml = baseWithCssLink(baseHtml);
@@ -8492,15 +8515,21 @@ async function main() {
       metaRu.canonical = keeperCanonical(duplicateKeeper, 'ru');
       metaRu.hreflang = [];
     }
+    // Тестовая запись: страница только ради старого URL — всегда noindex.
+    if (testPageOnlyIds.has(evIdLower)) metaRu.noindex = true;
     pastPagesBuffer.push({ path, html: renderPage(pastBaseHtml, metaRu) });
     pastPathMeta.set(path, metaRu);
+    writtenPageUrls.add(url);
     // Страница архивного события не меняется после его даты — это и есть lastmod
     lastmods.set(url, eventLastDay(ev) ?? TODAY_ISO);
     // Консолидированная страница (canonical ведёт на другую) в sitemap не
     // попадает вовсе: иначе <loc> отдаёт canonical на чужой URL и получает
     // xhtml:link, которых в HTML нет (дефект 23.11.2026, 20 URL).
+    // pageOnly-копии дедупа сюда НЕ относятся: они self-canonical, и в окне
+    // индексируемости обязаны быть в карте (инвариант «индексируемая == loc»).
+    // Исключение — только тестовые записи: они noindex.
     const inSitemap =
-      !duplicateKeeper && !pageOnlyIds.has(evIdLower) && archiveIndexable(ev);
+      !duplicateKeeper && !testPageOnlyIds.has(evIdLower) && archiveIndexable(ev);
     if (duplicateKeeper && !pageOnlyIds.has(evIdLower) && archiveIndexable(ev)) {
       consolidatedOutOfSitemap += hasEn ? 2 : 1;
     }
@@ -8527,8 +8556,10 @@ async function main() {
         metaEn.canonical = keeperCanonical(duplicateKeeper, 'en');
         metaEn.hreflang = [];
       }
+      if (testPageOnlyIds.has(evIdLower)) metaEn.noindex = true;
       pastPagesBuffer.push({ path: enPath, html: renderPage(pastBaseHtml, metaEn) });
       pastPathMeta.set(enPath, metaEn);
+      writtenPageUrls.add(enUrl);
       lastmods.set(enUrl, eventLastDay(ev) ?? TODAY_ISO);
       if (inSitemap) {
         locs.push(enUrl);
@@ -8603,6 +8634,11 @@ async function main() {
   // допустимых категорийных URL — CITY_PAGES (пути городов) и таблица categories
   // (id категорий), как в buildCategoryCells.
   const locsSet = new Set(locs);
+  // «По адресу уже написана НЕ алиас-страница»: карта сайта (locs) + страницы,
+  // которых в карте нет по замыслу (копии дедупа вне окна, тестовые записи).
+  // Проверять только locsSet нельзя — алиас перезаписывал живую страницу
+  // pageOnly-копии, и она теряла hreflang (28 URL на проде 29.11.2026).
+  const isWrittenUrl = (u) => locsSet.has(u) || writtenPageUrls.has(u);
   const aliasCityPaths = new Set(CITY_PAGES.map((c) => c.path));
   // catById — объявлен выше (после loadCategories)
   // Источники алиасов: gsc — выгрузка Search Console, legacy — прежние слаги
@@ -8645,7 +8681,7 @@ async function main() {
     if (!cat) return false;
     const aliasPath = `${en ? 'en/' : ''}${cityAliasPath}/${catId}`;
     if (aliasSeen.has(aliasPath)) return false;
-    if (locsSet.has(`${SITE_URL}/${aliasPath}/`)) return false;
+    if (isWrittenUrl(`${SITE_URL}/${aliasPath}/`)) return false;
     const cellPageUrl = `${SITE_URL}/${cityAliasPath}/${catId}/`;
     const cityPageUrl = `${SITE_URL}/${cityAliasPath}/`;
     // canonical: RU-версия той же ячейки (только если реально опубликована)
@@ -8745,7 +8781,7 @@ async function main() {
       const aliasPath = `${en ? 'en/' : ''}${cityAliasPath}/${catId}`;
       // Страница ячейки в новой сборке есть — URL живой, алиас не нужен
       // (и запись реестра снимается: адрес снова стал обычной страницей).
-      if (!aliasSeen.has(aliasPath) && locsSet.has(`${SITE_URL}/${aliasPath}/`)) {
+      if (!aliasSeen.has(aliasPath) && isWrittenUrl(`${SITE_URL}/${aliasPath}/`)) {
         aliasReject(aliasSrc, raw, 'адрес снова стал обычной страницей (вошёл в sitemap)');
         continue;
       }
@@ -8769,7 +8805,7 @@ async function main() {
         const twinName = en && twinEn
           ? (twin.title_en || twin.title || '')
           : (twin.title_ru || twin.title || '');
-        if (twinPath !== twinPath0 && !aliasSeen.has(twinPath0)) {
+        if (twinPath !== twinPath0 && !aliasSeen.has(twinPath0) && !isWrittenUrl(`${SITE_URL}/${twinPath0}/`)) {
           const twinText = en
             ? `<p>The event page has moved: <a href="/${twinPath}/">${esc(twinName)}</a></p>`
             : `<p>Страница события переехала: <a href="/${twinPath}/">${esc(twinName)}</a></p>`;
@@ -8798,7 +8834,7 @@ async function main() {
       const hubMeta = CITY_PAGES.find((c) => c.path === orphanHub);
       const hubUrl = orphanHub ? `${SITE_URL}/${orphanHub}/` : '';
       const orphanPath = `${en ? 'en/' : ''}event/${m[2].toLowerCase()}/${m[3]}`;
-      if (aliasSeen.has(orphanPath) || locsSet.has(`${SITE_URL}/${orphanPath}/`)) {
+      if (aliasSeen.has(orphanPath) || isWrittenUrl(`${SITE_URL}/${orphanPath}/`)) {
         aliasReject(aliasSrc, raw, 'события нет в этой сборке');
         continue;
       }
@@ -8878,7 +8914,7 @@ async function main() {
     if (aliasSeen.has(aliasPath)) continue;
     // Адрес снова стал обычной страницей этой сборки — алиас не пишем и запись
     // из реестра снимаем (заодно страховка от перезаписи живой страницы).
-    if (locsSet.has(`${SITE_URL}/${aliasPath}/`)) {
+    if (isWrittenUrl(`${SITE_URL}/${aliasPath}/`)) {
       aliasReject(aliasSrc, raw, 'адрес снова стал обычной страницей (вошёл в sitemap)');
       continue;
     }
