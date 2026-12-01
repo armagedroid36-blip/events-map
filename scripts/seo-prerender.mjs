@@ -5159,12 +5159,20 @@ function catShortText(text, max = 150) {
 function catCellFacts(items, lang) {
   const evs = items.map((i) => i.ev);
   const dates = items.map((i) => i.date).filter(Boolean).sort();
-  const prices = evs
-    .map((e) => (e.price != null ? Number(e.price) : 0))
-    .filter((p) => p > 0);
-  const currencies = evs
-    .map((e) => (typeof e.currency === 'string' && e.currency ? e.currency : 'usd').toUpperCase())
-    .filter((c) => c);
+  const priced = evs.filter((e) => e.price != null && Number(e.price) > 0);
+  const prices = priced.map((e) => Number(e.price));
+  // Диапазон цены печатается только когда ВСЕ платные события ячейки в ОДНОЙ
+  // известной валюте: иначе «от 200 000 до 40» склеивает донги с евро, а дефолт
+  // USD объявлял вьетнамские суммы долларами (класс 1186/1187).
+  const known = [
+    ...new Set(
+      priced
+        .map((e) => (typeof e.currency === 'string' && e.currency ? e.currency.toUpperCase() : ''))
+        .filter(Boolean),
+    ),
+  ];
+  const hasUnknown = priced.some((e) => !(typeof e.currency === 'string' && e.currency));
+  const singleKnown = !hasUnknown && known.length === 1 && prices.length > 0;
   const nameOf = (ev) =>
     lang === 'en'
       ? ev.title_en || ev.title || ''
@@ -5185,9 +5193,10 @@ function catCellFacts(items, lang) {
     nearest: dates[0] ?? '',
     last: dates[dates.length - 1] ?? '',
     freeCount: evs.filter((e) => !(e.price != null && Number(e.price) > 0)).length,
-    priceFrom: prices.length ? Math.min(...prices) : null,
-    priceTo: prices.length ? Math.max(...prices) : null,
-    currency: currencies[0] ?? 'USD',
+    priceFrom: singleKnown ? Math.min(...prices) : null,
+    priceTo: singleKnown ? Math.max(...prices) : null,
+    priceMixed: prices.length > 0 && !singleKnown,
+    currency: singleKnown ? known[0] : '',
     venues: catTopVenues(items, lang),
     upcoming,
     lastName: lastItem ? catShortName(nameOf(lastItem.ev)) : '',
@@ -5231,6 +5240,19 @@ function catPricePhrase(f, lang, v) {
   const free = ` ${f.freeCount} ${en ? 'of' : 'из'} ${f.count} ${en ? 'events are' : 'событий'} ${
     en ? 'free or donation-based.' : 'бесплатные или за донат.'
   }`;
+  if (f.priceMixed) {
+    return en
+      ? [
+          ' Prices differ between events: the exact amount is always shown in the event card.',
+          ' Each event has its own price — check the card.',
+          ' The amount depends on the event; it is written in the event card.',
+        ][v]
+      : [
+          ' Цены различаются по событиям: точная сумма всегда указана в карточке.',
+          ' У каждого события своя цена — смотрите карточку.',
+          ' Сумма зависит от события; она написана в карточке события.',
+        ][v];
+  }
   if (f.priceFrom == null) {
     return en
       ? [
@@ -5440,7 +5462,7 @@ function categoryFaq(cat, path, lang, f) {
       : `«${next.name}» — ${catShortDay(next.date, 'ru')}${f.venues[0] ? `, ${f.venues[0]}` : ''}.`
     : null;
   const q3 =
-    f.priceFrom == null || f.freeCount === f.count
+    (f.priceFrom == null && !f.priceMixed) || f.freeCount === f.count
       ? en
         ? ['Are these events free?', 'Do I need to buy a ticket?', 'Is entry free?'][v2]
         : ['Есть ли бесплатные события?', 'Нужно ли покупать билет?', 'Вход бесплатный?'][v2]
@@ -5448,7 +5470,11 @@ function categoryFaq(cat, path, lang, f) {
         ? ['How much do tickets cost?', 'What are the ticket prices?', 'How much is entry?'][v2]
         : ['Сколько стоит вход?', 'Какие цены на билеты?', 'Сколько стоят билеты?'][v2];
   const a3 =
-    f.priceFrom == null || f.freeCount === f.count
+    f.priceMixed && f.freeCount !== f.count
+      ? en
+        ? 'Prices differ between events — the exact amount is shown in each event card.'
+        : 'Цены различаются по событиям — точная сумма указана в карточке каждого события.'
+      : f.priceFrom == null || f.freeCount === f.count
       ? en
         ? 'Entry is free or donation-based; the exact price is always shown in the event card.'
         : 'Вход бесплатный или за донат; точная цена всегда указана в карточке события.'
