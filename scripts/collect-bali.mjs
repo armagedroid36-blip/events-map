@@ -16,6 +16,7 @@ import { cleanStartTime } from './start-time-stub.mjs';
 import { recurrenceOf } from './bali-recurrence.mjs';
 import { cardAddressBali } from './bali-address.mjs';
 import { cleanCurrency } from './currency.mjs';
+import { usableImages } from './lib/image-usable.mjs';
 
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
 const SERVICE_ROLE = process.env.SUPABASE_SERVICE_ROLE;
@@ -36,6 +37,7 @@ const MAX_PAGES = 60;    // предохранитель: сколько стр�
 const DAYS_AHEAD = 120;  // горизонт планирования, дней
 const DESC_LIMIT = 3000; // максимум символов описания (полные описания Балифорума длинные)
 const DRY_RUN = process.env.DRY_RUN === '1'; // тест без записи в базу
+const photoCache = new Map(); // url -> живая ли картинка (кэш на прогон, класс 1201)
 
 // ===== Типы Балифорума → наши категории =====
 const TYPE_MAP = {
@@ -430,11 +432,18 @@ async function main() {
       const district = districtFor((loc && loc.address) || place.title || '', place.districtName);
       // Фото: у большинства событий Балифорума images пустой, реальные фото —
       // в media.content (previewUrl) и desktopPreview (обложка). Собираем из всех.
-      const photos = [
+      // ВАЖНО (класс 1201): previewUrl иногда указывает на объект, которого в Storage
+      // Балифорума НЕТ (403 AccessDenied) — такая картинка попадала в карточку и билась
+      // на проде. Перед записью проверяем, что URL реально отдаёт байты.
+      const photoCandidates = [
         ...((ev.media?.content || []).map((m) => m.previewUrl || m.originalUrl).filter(Boolean)),
         ...(ev.images || []).map((i) => i.previewUrl).filter(Boolean),
         ...(ev.desktopPreview?.previewUrl ? [ev.desktopPreview.previewUrl] : []),
-      ].filter((u, i, arr) => arr.indexOf(u) === i).slice(0, 3);
+      ].filter((u, i, arr) => arr.indexOf(u) === i);
+      const photos = await usableImages(photoCandidates, { limit: 3, cache: photoCache });
+      if (photos.length < photoCandidates.length) {
+        console.log(`  [фото] отброшено ${photoCandidates.length - photos.length} битых URL (${title.slice(0, 40)})`);
+      }
 
       // Точных координат нет — ставим центр района: событие видно на карте,
       // а в карточке будет «место уточнить у организатора».
