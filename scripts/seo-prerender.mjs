@@ -104,6 +104,7 @@ import { eventHasEn, eventPageHref, eventSlug } from '../src/lib/slug.ts';
 import * as liveDupe from './live-dupe-key.mjs';
 import { sourceLinkHtml } from './source-link.mjs';
 import { eventPhotoHtml } from './event-photo.mjs';
+import { lookupLocalPhoto } from './lib/photo-path.mjs';
 
 // --- Города: те же три, что в config.quickLocations (src/config.ts:46-50),
 // путь = slugify(labelEn) из src/lib/slug.ts: Bali→bali, Da Nang→da-nang,
@@ -1023,12 +1024,27 @@ function viaImageCdn(url) {
   return `${IMAGE_CDN}?url=${encodeURIComponent(url)}&w=800&output=webp&q=78`;
 }
 
+/** Кэш проверок «локальный файл фото на диске» — absPhoto зовётся на каждое
+ *  событие и на каждую пробу, stat на каждый вызов не нужен. */
+const LOCAL_PHOTO_EXISTS = new Map();
+
 function absPhoto(p) {
   const s = String(p ?? '').trim();
   if (!s) return '';
-  const local = PHOTO_MAP[s];
-  if (local) return `${SITE_URL}/${local}`;
-  const abs = /^https?:\/\//i.test(s) ? s : `${SUPABASE_URL}/storage/v1/object/public/photos/${s}`;
+  // Локальная копия (Фаза 2): карта ключуется и полным URL, и путём в бакете —
+  // активный фид отдаёт полный URL, план фото — относительный путь (см.
+  // scripts/lib/photo-path.mjs). Файла нет (не скачался) — ведём себя как
+  // раньше: CDN/исходный URL, а не битая ссылка на несуществующую статику.
+  const local = lookupLocalPhoto(PHOTO_MAP, s);
+  if (local) {
+    if (!LOCAL_PHOTO_EXISTS.has(local)) {
+      LOCAL_PHOTO_EXISTS.set(local, existsSync(join(ROOT, 'public', local)));
+    }
+    if (LOCAL_PHOTO_EXISTS.get(local)) return `${SITE_URL}/${local}`;
+  }
+  const abs = /^https?:\/\//i.test(s)
+    ? s
+    : `${SUPABASE_URL}/storage/v1/object/public/photos/${s.replace(/^\/+/, '')}`;
   return viaImageCdn(abs);
 }
 

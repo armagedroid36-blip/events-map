@@ -301,6 +301,37 @@ function viaImageCdn(url: string): string {
   return `${IMAGE_CDN}?${params.join('&')}`;
 }
 
+/** Варианты ключа для ссылки на фото (зеркало scripts/lib/photo-path.mjs):
+ *  полный URL Storage, «photos/tg/x.jpg» и «tg/x.jpg» — карта локальных копий
+ *  может быть записана любым из них. */
+const PHOTO_STORAGE_KEY_RE = /\/storage\/v1\/object\/public\/(.+)$/i;
+
+function photoKeys(src: string): string[] {
+  const s = String(src ?? '').trim();
+  if (!s) return [];
+  const keys = new Set<string>([s]);
+  const m = PHOTO_STORAGE_KEY_RE.exec(s);
+  if (m) {
+    const rel = m[1].replace(/^\/+/, '');
+    keys.add(rel);
+    keys.add(rel.replace(/^photos\//i, ''));
+  } else if (!/^(https?:|blob:|data:)/i.test(s)) {
+    const rel = s.replace(/^\/+/, '');
+    keys.add(rel);
+    keys.add(`photos/${rel}`);
+    keys.add(rel.replace(/^photos\//i, ''));
+  }
+  return [...keys];
+}
+
+function localPhotoFor(src: string): string {
+  for (const k of photoKeys(src)) {
+    const hit = PHOTO_MAP[k];
+    if (hit) return hit;
+  }
+  return '';
+}
+
 /** Публичный URL фото.
  *  Свои фото (bucket `photos`) отдаём статикой рядом с сайтом, если для них
  *  есть локальная копия; всё, что лежит в Supabase Storage, — через кэш-CDN;
@@ -310,7 +341,7 @@ export function photoUrl(path: string): string {
   if (!src) return '';
   // blob:/data: — локальные превью формы, отдаём без изменений
   if (/^(blob:|data:)/i.test(src)) return src;
-  const local = PHOTO_MAP[src];
+  const local = localPhotoFor(src);
   if (local) return SITE_ORIGIN ? `${SITE_ORIGIN}/${local}` : `/${local}`;
   const absolute = /^https?:/i.test(src)
     ? src

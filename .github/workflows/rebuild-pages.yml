@@ -110,6 +110,19 @@ jobs:
       - name: Зависимости
         run: npm ci --no-audit --no-fund
 
+      # Кэш скачанных фото (Фаза 2, public/data/photos): скрипт photos-local
+      # идемпотентен и пропускает уже лежащие файлы, но на чистом раннере их нет —
+      # без кэша каждый прогон заново тянул бы ~500 файлов из Supabase Storage,
+      # то есть ровно тот egress, от которого уходим. Ключ — план фото (его
+      # правят вручную), restore-keys — чтобы докачивались только новые.
+      - name: Кэш локальных фото
+        uses: actions/cache@v4
+        with:
+          path: public/data/photos
+          key: photos-${{ hashFiles('scripts/data/photo-plan.json') }}
+          restore-keys: |
+            photos-
+
       # Ключи нужны и Vite (VITE_* вшиваются в бандл), и пре-рендеру
       # (scripts/seo-prerender.mjs читает VITE_SUPABASE_URL /
       # VITE_SUPABASE_ANON_KEY из env; без них сборка падает на exit 1).
