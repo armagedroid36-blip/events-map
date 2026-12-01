@@ -1,7 +1,7 @@
 // Вкладка «События»: список с поиском и пагинацией,
 // добавление, редактирование, удаление с подтверждением.
 // При сохранении название/описание автоматически переводятся на второй язык.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as maplibregl from 'maplibre-gl';
 import { getApi } from '../../lib/api';
@@ -121,6 +121,7 @@ export default function EventsTab({ version, onChanged }: Props) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language.startsWith('ru') ? 'ru' : 'en';
   const [events, setEvents] = useState<EventItem[]>([]);
+  const [total, setTotal] = useState(0);
   const [categories, setCategories] = useState<Category[]>([]);
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
@@ -131,40 +132,61 @@ export default function EventsTab({ version, onChanged }: Props) {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [savedMsg, setSavedMsg] = useState('');
 
-  // Загрузка при открытии вкладки и после каждого изменения
+  // Загрузка страницы таблицы: серверная пагинация (RPC admin_events_page),
+  // поиск и нарезка — на сервере. Пока миграции нет, api сам уходит на старый
+  // путь с нарезкой в браузере, поэтому поведение до/после одинаковое.
   useEffect(() => {
     let alive = true;
-    (async () => {
+    const timer = window.setTimeout(async () => {
       const api = getApi();
-      const [evs, cats, clicks] = await Promise.all([
-        api.listAllEvents(),
-        api.getCategories(),
-        // Счётчики кликов не должны ронять таблицу: нет прав/сети — просто пусто
-        api.getEventClicksMap(30).catch(() => []),
-      ]);
-      if (!alive) return;
-      setEvents(evs);
-      setClickMap(
-        new Map(clicks.map((c) => [c.event_id, { booking: c.booking, contact: c.contact }])),
-      );
-      setCategories(cats);
-    })();
+      try {
+        const [pd, cats, clicks] = await Promise.all([
+          api.listEventsPage({ limit: PAGE_SIZE, offset: page * PAGE_SIZE, search: query }),
+          api.getCategories(),
+          // Счётчики кликов не должны ронять таблицу: нет прав/сети — просто пусто
+          api.getEventClicksMap(30).catch(() => []),
+        ]);
+        if (!alive) return;
+        setEvents(pd.items);
+        setTotal(pd.total);
+        setClickMap(
+          new Map(clicks.map((c) => [c.event_id, { booking: c.booking, contact: c.contact }])),
+        );
+        setCategories(cats);
+      } catch {
+        if (!alive) return;
+        setEvents([]);
+        setTotal(0);
+      }
+    }, query ? 250 : 0);
     return () => {
       alive = false;
+      window.clearTimeout(timer);
     };
-  }, [version]);
+  }, [version, page, query]);
 
-  // Поиск по названию и городу
-  const filtered = useMemo(() => {
-    const q = query.toLowerCase();
-    return q
-      ? events.filter((e) => `${e.title} ${e.city}`.toLowerCase().includes(q))
-      : events;
-  }, [events, query]);
+  // После удаления/сужения поиска страница может выпасть за пределы списка.
+  useEffect(() => {
+    if (page > 0 && page * PAGE_SIZE >= total) {
+      setPage(Math.max(0, Math.ceil(total / PAGE_SIZE) - 1));
+    }
+  }, [total, page]);
 
-  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const safePage = Math.min(page, pages - 1);
-  const pageItems = filtered.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
+  const pageItems = events;
+
+  // Правка открывается по ПОЛНОЙ карточке (страница несёт 24 колонки — без
+  // description/photos/адреса, правка по ней стёрла бы эти поля).
+  async function startEdit(id: string) {
+    try {
+      const full = await getApi().getAdminEventById(id);
+      if (full) setEditing(full);
+      else setSavedMsg(t('form.error'));
+    } catch {
+      setSavedMsg(t('form.error'));
+    }
+  }
 
   async function handleDelete(id: string) {
     await getApi().deleteEvent(id);
@@ -215,7 +237,7 @@ export default function EventsTab({ version, onChanged }: Props) {
 
       {savedMsg && <p className="mb-3 text-sm text-green-700">{savedMsg}</p>}
 
-      {!filtered.length && (
+      {!pageItems.length && (
         <p className="rounded-lg border border-dashed border-gray-300 bg-white p-6 text-center text-sm text-gray-500">
           {t('admin.events.empty')}
         </p>
@@ -281,7 +303,7 @@ export default function EventsTab({ version, onChanged }: Props) {
                   </td>
                   <td className="px-3 py-2 text-right whitespace-nowrap">
                     <button
-                      onClick={() => setEditing(ev)}
+                      onClick={() => startEdit(ev.id!)}
                       className="rounded px-2 py-1 text-xs text-gray-600 hover:bg-gray-100"
                     >
                       {t('admin.events.edit')}

@@ -83,6 +83,18 @@ export interface DataApi {
   listEvents(city?: CityPath | null): Promise<EventItem[]>;
   /** Полный список (включая прошедшие/скрытые) — только для админки */
   listAllEvents(): Promise<EventItem[]>;
+  /** Серверная страница админской таблицы (RPC admin_events_page): 20 строк
+   *  вместо 9427 (замер 1194: 2.3 КБ вместо 7.8 МБ трафика на открытие).
+   *  Если миграции ещё нет — фолбэк на listAllEvents с нарезкой в браузере. */
+  listEventsPage(opts: {
+    limit: number;
+    offset: number;
+    status?: string | null;
+    search?: string | null;
+  }): Promise<{ items: EventItem[]; total: number }>;
+  /** Одна карточка целиком (RPC admin_event_by_id) — форма правки открывается
+   *  по полной строке, а не по строке страницы (в странице нет description/photos). */
+  getAdminEventById(id: string): Promise<EventItem | null>;
   /** Публичное событие по id (активное ИЛИ прошедшее) — для прямых ссылок на
    *  страницы прошедших событий, которых нет в listEvents (только active) */
   getPublicEvent(id: string): Promise<EventItem | null>;
@@ -636,6 +648,62 @@ class SupabaseApi implements DataApi {
     const { data, error } = await this.db.rpc('list_all_events');
     if (error) throw error;
     return (data ?? []) as EventItem[];
+  }
+
+  /** Серверная пагинация админской таблицы. Пока миграция admin_events_page
+   *  не применена (RPC отсутствует) — старый путь с нарезкой в браузере,
+   *  поэтому вкладка работает и до, и после миграции. */
+  async listEventsPage(opts: {
+    limit: number;
+    offset: number;
+    status?: string | null;
+    search?: string | null;
+  }): Promise<{ items: EventItem[]; total: number }> {
+    const limit = Math.max(1, Math.min(opts.limit, 200));
+    const offset = Math.max(0, opts.offset);
+    const search = (opts.search ?? '').trim() || null;
+    const status = opts.status ?? null;
+    const { data, error } = await this.db.rpc('admin_events_page', {
+      p_limit: limit,
+      p_offset: offset,
+      p_status: status,
+      p_search: search,
+    });
+    if (!error) {
+      const rows = (data ?? []) as Array<EventItem & { total_count?: number }>;
+      const total = rows.length ? Number(rows[0].total_count ?? rows.length) : 0;
+      return { items: rows.map(({ total_count: _t, ...rest }) => rest as EventItem), total };
+    }
+    const missing =
+      error.code === 'PGRST202' ||
+      error.code === '42883' ||
+      /could not find the function|does not exist/i.test(error.message ?? '');
+    if (!missing) throw error;
+    // Фолбэк: миграции нет — читаем как раньше и режем в браузере.
+    let all = await this.listAllEvents();
+    if (status) all = all.filter((e) => e.status === status);
+    if (search) {
+      const q = search.toLowerCase();
+      all = all.filter((e) => `${e.title ?? ''} ${e.city ?? ''}`.toLowerCase().includes(q));
+    }
+    return { items: all.slice(offset, offset + limit), total: all.length };
+  }
+
+  /** Полная карточка по id для формы правки (страница таблицы несёт только
+   *  24 колонки, без description/photos/address — правка по ней стёрла бы их). */
+  async getAdminEventById(id: string): Promise<EventItem | null> {
+    const { data, error } = await this.db.rpc('admin_event_by_id', { p_id: id });
+    if (!error) {
+      const rows = (data ?? []) as EventItem[];
+      return rows[0] ?? null;
+    }
+    const missing =
+      error.code === 'PGRST202' ||
+      error.code === '42883' ||
+      /could not find the function|does not exist/i.test(error.message ?? '');
+    if (!missing) throw error;
+    const all = await this.listAllEvents();
+    return all.find((e) => e.id === id) ?? null;
   }
 
   async listModerationEvents(): Promise<EventItem[]> {

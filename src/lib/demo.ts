@@ -165,6 +165,26 @@ export class DemoApi {
     return load<EventItem[]>(LS_EVENTS, DEMO_EVENTS);
   }
 
+  /** Демо-режим: страница админской таблицы (нарезка в памяти — как фолбэк базы). */
+  async listEventsPage(opts: {
+    limit: number;
+    offset: number;
+    status?: string | null;
+    search?: string | null;
+  }): Promise<{ items: EventItem[]; total: number }> {
+    let all = load<EventItem[]>(LS_EVENTS, DEMO_EVENTS);
+    if (opts.status) all = all.filter((e) => e.status === opts.status);
+    const q = (opts.search ?? '').trim().toLowerCase();
+    if (q) all = all.filter((e) => `${e.title ?? ''} ${e.city ?? ''}`.toLowerCase().includes(q));
+    const offset = Math.max(0, opts.offset);
+    return { items: all.slice(offset, offset + Math.max(1, opts.limit)), total: all.length };
+  }
+
+  /** Демо-режим: полная карточка по id для формы правки. */
+  async getAdminEventById(id: string): Promise<EventItem | null> {
+    return load<EventItem[]>(LS_EVENTS, DEMO_EVENTS).find((e) => e.id === id) ?? null;
+  }
+
   /** Демо-режим: событие из демо-набора по id (включая архивные — как
    *  get_public_event в базе, страницы прошедших событий) */
   async getPublicEvent(id: string): Promise<EventItem | null> {
