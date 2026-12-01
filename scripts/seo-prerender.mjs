@@ -103,7 +103,8 @@ if (!SUPABASE_URL || !ANON_KEY) {
 import { eventHasEn, eventPageHref, eventSlug } from '../src/lib/slug.ts';
 import * as liveDupe from './live-dupe-key.mjs';
 import { sourceLinkHtml } from './source-link.mjs';
-import { eventPhotoHtml } from './event-photo.mjs';
+import { eventPhotoHtml, setPhotoSize, photoSizeCount } from './event-photo.mjs';
+import { imageSizeFromBytes } from './lib/image-size.mjs';
 import { lookupLocalPhoto } from './lib/photo-path.mjs';
 
 // --- Города: те же три, что в config.quickLocations (src/config.ts:46-50),
@@ -1061,6 +1062,9 @@ function logErr(err) {
 const IMAGE_PROBE_CONCURRENCY = 8;
 // Таймаут одной пробы, мс (дольше — картинка считается зависшей/мёртвой)
 const IMAGE_PROBE_TIMEOUT_MS = 6000;
+// Сколько первых байт картинки читать ради width/height (заголовок JPEG/PNG/
+// WebP/GIF целиком лежит в начале файла; CLS — см. lib/image-size.mjs).
+const IMAGE_HEAD_BYTES = 32768;
 
 /** hostname URL в нижнем регистре ('' при невалидном URL) */
 function urlHost(u) {
@@ -1102,23 +1106,51 @@ async function probeImage(url) {
       const res = await fetch(url, {
         method: 'GET',
         redirect: 'follow',
-        headers: { Range: 'bytes=0-0', Accept: 'image/*,*/*;q=0.8' },
+        headers: { Range: `bytes=0-${IMAGE_HEAD_BYTES - 1}`, Accept: 'image/*,*/*;q=0.8' },
         signal: AbortSignal.timeout(IMAGE_PROBE_TIMEOUT_MS),
       });
-      // Тело не нужно (Range 0-0; часть серверов игнорирует Range и шлёт файл
-      // целиком) — сразу закрываем поток, чтобы не тянуть мегабайты.
-      try {
-        await res.body?.cancel();
-      } catch {
-        /* поток уже закрыт — не важно */
-      }
       const status = res.status;
       const contentType = String(res.headers.get('content-type') || '').toLowerCase();
-      if (status < 200 || status >= 300) return { ok: false, net: false, status };
       const liveType =
         contentType.startsWith('image/') || contentType.startsWith('binary/octet-stream');
+      if (status < 200 || status >= 300 || !liveType) {
+        try {
+          await res.body?.cancel();
+        } catch {
+          /* поток уже закрыт — не важно */
+        }
+      }
+      if (status < 200 || status >= 300) return { ok: false, net: false, status };
       if (!liveType) return { ok: false, net: false, status };
-      return { ok: true, net: false, status };
+      // Размеры фото (CLS): читаем не больше IMAGE_HEAD_BYTES — заголовок
+      // JPEG/PNG/WebP/GIF лежит в начале файла, полный файл не нужен.
+      // Серверы, игнорирующие Range, отдают поток целиком — обрываем сами.
+      let head = new Uint8Array(0);
+      const reader = res.body?.getReader?.();
+      if (reader) {
+        while (head.length < IMAGE_HEAD_BYTES) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (!value || !value.length) continue;
+          const merged = new Uint8Array(Math.min(IMAGE_HEAD_BYTES, head.length + value.length));
+          merged.set(head, 0);
+          merged.set(value.subarray(0, merged.length - head.length), head.length);
+          head = merged;
+        }
+        try {
+          await reader.cancel();
+        } catch {
+          /* поток уже закрыт — не важно */
+        }
+      } else {
+        try {
+          await res.body?.cancel();
+        } catch {
+          /* поток уже закрыт — не важно */
+        }
+      }
+      const size = head.length ? imageSizeFromBytes(head) : null;
+      return { ok: true, net: false, status, width: size?.width, height: size?.height };
     } catch (e) {
       last = e;
       if (attempt === 0) await new Promise((r) => setTimeout(r, 300));
@@ -1149,8 +1181,21 @@ async function resolveEventImages(events) {
   const toProbe = [];
   for (const url of urls) {
     // Локальная статика сайта: файл уже в сборке, проба не нужна (и не тратит
-    // сеть сборки). Это путь Фазы 2 — основная масса фото.
-    if (url.startsWith(LOCAL_PHOTO_PREFIX)) map.set(url, url);
+    // сеть сборки). Это путь Фазы 2 — основная масса фото. Размеры берём из
+    // самого файла: браузер иначе не резервирует место (CLS).
+    if (url.startsWith(LOCAL_PHOTO_PREFIX)) {
+      map.set(url, url);
+      try {
+        const rel = decodeURIComponent(url.slice(LOCAL_PHOTO_PREFIX.length));
+        if (!rel.includes('..')) {
+          const buf = readFileSync(join(DIST, 'data', 'photos', rel)).subarray(0, IMAGE_HEAD_BYTES);
+          const size = imageSizeFromBytes(buf);
+          if (size) setPhotoSize(url, size.width, size.height);
+        }
+      } catch {
+        /* файла нет / имя не разобралось — размер не печатаем, фото как раньше */
+      }
+    }
     else if (isDeadImageHost(url)) deadHost.push(url);
     else toProbe.push(url);
   }
@@ -1165,6 +1210,7 @@ async function resolveEventImages(events) {
       const r = await probeImage(url);
       if (r.ok) {
         map.set(url, url);
+        if (r.width && r.height) setPhotoSize(url, r.width, r.height);
       } else {
         map.set(url, LOGO_URL);
         dead += 1;
@@ -1174,7 +1220,7 @@ async function resolveEventImages(events) {
   };
   await Promise.all(Array.from({ length: IMAGE_PROBE_CONCURRENCY }, worker));
   console.log(
-    `[images] probed ${toProbe.length} unique, dead ${dead + deadHost.length} -> LOGO_URL (мёртвый хост без пробы: ${deadHost.length}, из них провал пробы: ${dead})`,
+    `[images] probed ${toProbe.length} unique, dead ${dead + deadHost.length} -> LOGO_URL (мёртвый хост без пробы: ${deadHost.length}, из них провал пробы: ${dead}); размеры известны у ${photoSizeCount()} из ${urls.size}`,
   );
   if (toProbe.length >= 10 && netErrors / toProbe.length >= 0.8) {
     console.warn(

@@ -11,11 +11,14 @@
  *   кавычек и угловых скобок) — так же, как sanitizeWebsite в source-link.mjs;
  * - логотип сайта (фолбэк «фото нет») НЕ рендерим: это не фото события;
  * - alt = название события (обязателен, иначе блок не выводится);
- * - loading="lazy" + decoding="async": фото не тормозит первую отрисовку.
+ * - loading="lazy" + decoding="async": фото не тормозит первую отрисовку;
+ * - width/height печатаются, когда размер снят пробой сборки (setPhotoSize),
+ *   чтобы браузер резервировал место и вёрстка не сдвигалась (CLS, замер 1201).
  *
  * Функция без побочных эффектов и зависимостей: seo-prerender.mjs при импорте
  * зовёт main(), поэтому проверяемая логика живёт в этом модуле.
  */
+import { sizeAttrs } from './lib/image-size.mjs';
 
 /** Безопасный абсолютный http(s)-URL или '' (js:, data:, кавычки, пробелы — отказ). */
 export function safePhotoUrl(u) {
@@ -42,6 +45,32 @@ export function escAttr(v) {
 }
 
 /**
+ * Размеры фото по URL — заполняет сборка (seo-prerender: probeImage), читает
+ * eventPhotoHtml. Ключ — нормализованный safePhotoUrl.
+ */
+const PHOTO_SIZES = new Map();
+
+/** Запомнить размер картинки (width/height в пикселях). Мусор игнорируется. */
+export function setPhotoSize(url, width, height) {
+  const key = safePhotoUrl(url);
+  const w = Number(width);
+  const h = Number(height);
+  if (!key || !(w >= 1) || !(h >= 1)) return;
+  PHOTO_SIZES.set(key, { width: Math.round(w), height: Math.round(h) });
+}
+
+/** Текущее число известных размеров (для лога сборки). */
+export function photoSizeCount() {
+  return PHOTO_SIZES.size;
+}
+
+/** Размер картинки по URL или null. */
+export function photoSizeOf(url) {
+  const key = safePhotoUrl(url);
+  return key ? PHOTO_SIZES.get(key) || null : null;
+}
+
+/**
  * HTML-блок фото события: одна строка `<figure>` с `<img>`, либо '' когда
  * фото нет, URL небезопасен или это логотип-фолбэк.
  *
@@ -55,9 +84,10 @@ export function eventPhotoHtml(name, photoUrl, logoUrl = '') {
   if (!alt || !src) return '';
   const logo = safePhotoUrl(logoUrl);
   if (logo && src === logo) return '';
+  const dims = sizeAttrs(PHOTO_SIZES.get(src));
   return (
     '  <figure class="event-photo">' +
-    `<img src="${escAttr(src)}" alt="${escAttr(alt)}" loading="lazy" decoding="async">` +
+    `<img src="${escAttr(src)}"${dims} alt="${escAttr(alt)}" loading="lazy" decoding="async">` +
     '</figure>'
   );
 }
