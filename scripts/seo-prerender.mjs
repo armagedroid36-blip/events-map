@@ -1894,9 +1894,11 @@ function eventJsonLd(ev, url, lang = 'ru', image = null, mode = 'active') {
     Math.abs(lat) <= 90 &&
     Math.abs(lng) <= 180;
   const price = ev.price != null ? Number(ev.price) : 0;
-  const currency = (
-    typeof ev.currency === 'string' && ev.currency ? ev.currency : 'usd'
-  ).toUpperCase();
+  // Валюта неизвестна -> код не печатаем вовсе (было 'usd': «200000 USD» у вьетнамских карточек)
+  const currency =
+    typeof ev.currency === 'string' && ev.currency
+      ? ev.currency.toUpperCase()
+      : '';
   const langField = Array.isArray(ev.languages) && ev.languages[0]
     ? ev.languages[0]
     : ev.language || ev.source_lang || '';
@@ -2001,8 +2003,9 @@ function eventJsonLd(ev, url, lang = 'ru', image = null, mode = 'active') {
           offers: {
             '@type': 'Offer',
             url,
-            price,
-            priceCurrency: currency,
+            // price/priceCurrency — только при известной валюте. Без неё «usd» по умолчанию
+            // объявлял поисковику 200000 VND как 200000 USD (дефект 1186/1187).
+            ...(currency ? { price, priceCurrency: currency } : {}),
             ...(availability ? { availability } : {}),
             ...(validFrom ? { validFrom } : {}),
             ...(ev.donation ? { description: 'donation' } : {}),
@@ -2410,12 +2413,14 @@ function citySeoHtml(seo, evs, categoriesHtml = '', cityPathKey = '', restEvs = 
       const name = ev.title_ru || ev.title || ev.title_en || '';
       // Цена — те же правила, что в eventSeoHtml (764-772)
       const price = ev.price != null ? Number(ev.price) : null;
-      const currency = (
-        typeof ev.currency === 'string' && ev.currency ? ev.currency : 'usd'
-      ).toUpperCase();
+      // Валюта неизвестна -> код не печатаем вовсе (было 'usd': «200000 USD» у вьетнамских карточек)
+      const currency =
+        typeof ev.currency === 'string' && ev.currency
+          ? ev.currency.toUpperCase()
+          : '';
       let priceText = '';
       if (price != null && price > 0) {
-        priceText = `${price} ${currency}`;
+        priceText = currency ? `${price} ${currency}` : String(price);
       } else if (Boolean(ev.donation)) {
         priceText = 'Донат';
       } else if (price === 0) {
@@ -2537,12 +2542,14 @@ function eventListItemsHtml(evs, lang) {
       ? ev.title_en || ev.title || ''
       : ev.title_ru || ev.title || ev.title_en || '';
     const price = ev.price != null ? Number(ev.price) : null;
-    const currency = (
-      typeof ev.currency === 'string' && ev.currency ? ev.currency : 'usd'
-    ).toUpperCase();
+    // Валюта неизвестна -> код не печатаем вовсе (было 'usd': «200000 USD» у вьетнамских карточек)
+    const currency =
+      typeof ev.currency === 'string' && ev.currency
+        ? ev.currency.toUpperCase()
+        : '';
     let priceText = '';
     if (price != null && price > 0) {
-      priceText = `${price} ${currency}`;
+      priceText = currency ? `${price} ${currency}` : String(price);
     } else if (Boolean(ev.donation)) {
       priceText = en ? 'Donation' : 'Донат';
     } else if (price === 0) {
@@ -2726,12 +2733,14 @@ function citySeoHtmlEn(seo, evs, categoriesHtml = '', cityPathKey = '', restEvs 
       const url = `${SITE_URL}/en/event/${ev.id}/${eventSlug(ev, 'en')}/`;
       const name = ev.title_en || ev.title || '';
       const price = ev.price != null ? Number(ev.price) : null;
-      const currency = (
-        typeof ev.currency === 'string' && ev.currency ? ev.currency : 'usd'
-      ).toUpperCase();
+      // Валюта неизвестна -> код не печатаем вовсе (было 'usd': «200000 USD» у вьетнамских карточек)
+      const currency =
+        typeof ev.currency === 'string' && ev.currency
+          ? ev.currency.toUpperCase()
+          : '';
       let priceText = '';
       if (price != null && price > 0) {
-        priceText = `${price} ${currency}`;
+        priceText = currency ? `${price} ${currency}` : String(price);
       } else if (Boolean(ev.donation)) {
         priceText = 'Donation';
       } else if (price === 0) {
@@ -5695,11 +5704,13 @@ function categorySeoHtml(cell, lang, cells) {
         ? ev.title_en || ev.title || ''
         : ev.title_ru || ev.title || ev.title_en || '';
       const price = ev.price != null ? Number(ev.price) : null;
-      const currency = (
-        typeof ev.currency === 'string' && ev.currency ? ev.currency : 'usd'
-      ).toUpperCase();
+      // Валюта неизвестна -> код не печатаем вовсе (было 'usd': «200000 USD» у вьетнамских карточек)
+      const currency =
+        typeof ev.currency === 'string' && ev.currency
+          ? ev.currency.toUpperCase()
+          : '';
       let priceText = '';
-      if (price != null && price > 0) priceText = `${price} ${currency}`;
+      if (price != null && price > 0) priceText = currency ? `${price} ${currency}` : String(price);
       else if (Boolean(ev.donation)) priceText = en ? 'Donation' : 'Донат';
       else if (price === 0) priceText = en ? 'Free' : 'Бесплатно';
       const parts = [];
