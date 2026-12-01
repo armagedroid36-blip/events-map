@@ -185,6 +185,25 @@ export class DemoApi {
     return load<EventItem[]>(LS_EVENTS, DEMO_EVENTS).find((e) => e.id === id) ?? null;
   }
 
+  /** Демо-режим: счётчики «Статистики» (как admin_events_counts, но в памяти). */
+  async getEventsCounts(today: string): Promise<{ total: number; active: number; past: number }> {
+    const all = load<EventItem[]>(LS_EVENTS, DEMO_EVENTS);
+    return {
+      total: all.length,
+      active: all.filter((e) => (e.end_date ?? e.start_date ?? '') >= today).length,
+      past: all.filter((e) => (e.end_date ?? e.start_date ?? '') < today).length,
+    };
+  }
+
+  /** Демо-режим: счётчик событий по категориям (как admin_category_event_counts). */
+  async getCategoryEventCounts(): Promise<Record<string, number>> {
+    const out: Record<string, number> = {};
+    for (const e of load<EventItem[]>(LS_EVENTS, DEMO_EVENTS)) {
+      if (e.category_id) out[e.category_id] = (out[e.category_id] ?? 0) + 1;
+    }
+    return out;
+  }
+
   /** Демо-режим: событие из демо-набора по id (включая архивные — как
    *  get_public_event в базе, страницы прошедших событий) */
   async getPublicEvent(id: string): Promise<EventItem | null> {

@@ -95,6 +95,13 @@ export interface DataApi {
   /** Одна карточка целиком (RPC admin_event_by_id) — форма правки открывается
    *  по полной строке, а не по строке страницы (в странице нет description/photos). */
   getAdminEventById(id: string): Promise<EventItem | null>;
+  /** Счётчики вкладки «Статистика» (RPC admin_events_counts): одна строка вместо
+   *  всех 9427 полных строк. Фолбэк — подсчёт по listAllEvents, если миграции нет.
+   *  `today` — локальная дата браузера (todayIso()), чтобы «сегодня» не было UTC. */
+  getEventsCounts(today: string): Promise<{ total: number; active: number; past: number }>;
+  /** Событий на каждую категорию (RPC admin_category_event_counts) — вкладка
+   *  «Категории» вместо полного списка событий ради одного счётчика. */
+  getCategoryEventCounts(): Promise<Record<string, number>>;
   /** Публичное событие по id (активное ИЛИ прошедшее) — для прямых ссылок на
    *  страницы прошедших событий, которых нет в listEvents (только active) */
   getPublicEvent(id: string): Promise<EventItem | null>;
@@ -704,6 +711,52 @@ class SupabaseApi implements DataApi {
     if (!missing) throw error;
     const all = await this.listAllEvents();
     return all.find((e) => e.id === id) ?? null;
+  }
+
+  /** Счётчики «Статистики»: 1 строка вместо 9427 полных (замер 1194). До
+   *  применения миграции admin_events_counts — фолбэк на полный список. */
+  async getEventsCounts(today: string): Promise<{ total: number; active: number; past: number }> {
+    const { data, error } = await this.db.rpc('admin_events_counts', { p_today: today });
+    if (!error) {
+      const rows = (data ?? []) as Array<{ total: number | string; active: number | string; past: number | string }>;
+      const r = rows[0];
+      return r
+        ? { total: Number(r.total ?? 0), active: Number(r.active ?? 0), past: Number(r.past ?? 0) }
+        : { total: 0, active: 0, past: 0 };
+    }
+    const missing =
+      error.code === 'PGRST202' ||
+      error.code === '42883' ||
+      /could not find the function|does not exist/i.test(error.message ?? '');
+    if (!missing) throw error;
+    const all = await this.listAllEvents();
+    return {
+      total: all.length,
+      active: all.filter((e) => (e.end_date ?? e.start_date ?? '') >= today).length,
+      past: all.filter((e) => (e.end_date ?? e.start_date ?? '') < today).length,
+    };
+  }
+
+  /** Счётчик событий по категориям (вкладка «Категории»). Фолбэк — по полному списку. */
+  async getCategoryEventCounts(): Promise<Record<string, number>> {
+    const { data, error } = await this.db.rpc('admin_category_event_counts');
+    if (!error) {
+      const out: Record<string, number> = {};
+      for (const r of (data ?? []) as Array<{ category_id: string | null; total: number | string }>) {
+        if (r.category_id) out[r.category_id] = Number(r.total ?? 0);
+      }
+      return out;
+    }
+    const missing =
+      error.code === 'PGRST202' ||
+      error.code === '42883' ||
+      /could not find the function|does not exist/i.test(error.message ?? '');
+    if (!missing) throw error;
+    const out: Record<string, number> = {};
+    for (const e of await this.listAllEvents()) {
+      if (e.category_id) out[e.category_id] = (out[e.category_id] ?? 0) + 1;
+    }
+    return out;
   }
 
   async listModerationEvents(): Promise<EventItem[]> {

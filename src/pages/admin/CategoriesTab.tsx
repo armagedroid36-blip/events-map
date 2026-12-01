@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { getApi } from '../../lib/api';
-import type { Category, EventItem } from '../../lib/types';
+import type { Category } from '../../lib/types';
 
 interface Props {
   onChanged: () => void;
@@ -12,7 +12,7 @@ interface Props {
 export default function CategoriesTab({ onChanged }: Props) {
   const { t } = useTranslation();
   const [categories, setCategories] = useState<Category[]>([]);
-  const [events, setEvents] = useState<EventItem[]>([]);
+  const [eventCounts, setEventCounts] = useState<Record<string, number>>({});
   const [editing, setEditing] = useState<Partial<Category> | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [message, setMessage] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -21,10 +21,10 @@ export default function CategoriesTab({ onChanged }: Props) {
     let alive = true;
     (async () => {
       const api = getApi();
-      const [cats, evs] = await Promise.all([api.getCategories(), api.listAllEvents()]);
+      const [cats, counts] = await Promise.all([api.getCategories(), api.getCategoryEventCounts()]);
       if (!alive) return;
       setCategories(cats);
-      setEvents(evs);
+      setEventCounts(counts);
     })();
     return () => {
       alive = false;
@@ -137,7 +137,7 @@ export default function CategoriesTab({ onChanged }: Props) {
 
       <div className="space-y-2">
         {categories.map((c) => {
-          const used = events.filter((e) => e.category_id === c.id).length;
+          const used = eventCounts[c.id] ?? 0;
           return (
             <div
               key={c.id}

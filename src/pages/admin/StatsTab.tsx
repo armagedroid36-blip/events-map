@@ -9,7 +9,6 @@ import { aggregateDays, aggregateMonths, aggregateYears, type StatsPoint } from 
 import { countryFlag, countryName } from '../../lib/isoCountries';
 import type {
   Application,
-  EventItem,
   StatsDailyRow,
   VisitCountryDay,
   VisitCountryRow,
@@ -143,7 +142,7 @@ function BarChart({ points }: { points: StatsPoint[] }) {
 
 export default function StatsTab({ version }: Props) {
   const { t, i18n } = useTranslation();
-  const [events, setEvents] = useState<EventItem[]>([]);
+  const [counts, setCounts] = useState<{ total: number; active: number; past: number } | null>(null);
   const [apps, setApps] = useState<Application[]>([]);
   const [stats, setStats] = useState<Record<string, number>>({});
   // null = ещё грузится, [] = данных нет (демо/новая база)
@@ -167,15 +166,15 @@ export default function StatsTab({ version }: Props) {
     (async () => {
       const api = getApi();
       const [evs, aps, st, hist] = await Promise.all([
-        api.listAllEvents(),
+        api.getEventsCounts(todayIso()),
         api.listApplications(),
         api.getStats(),
         // Динамика не должна ронять вкладку, если RPC недоступен
         api.getStatsHistory().catch(() => []),
       ]);
       if (!alive) return;
-      // Показываем и скрытые (прошедшие) события — поэтому берём полный список
-      setEvents(evs);
+      // Счётчики считает БД (admin_events_counts): 1 строка вместо 9427 полных
+      setCounts(evs);
       setApps(aps);
       setStats(st);
       setHistory(hist);
@@ -262,10 +261,9 @@ export default function StatsTab({ version }: Props) {
     };
   }, [selectedCountry, countryPeriod, version]);
 
-  const today = todayIso();
-  const total = events.length;
-  const active = events.filter((e) => (e.end_date ?? e.start_date) >= today).length;
-  const past = events.filter((e) => (e.end_date ?? e.start_date) < today).length;
+  const total = counts?.total ?? 0;
+  const active = counts?.active ?? 0;
+  const past = counts?.past ?? 0;
   const newApps = apps.filter((a) => a.status === 'new').length;
 
   const cards = [
