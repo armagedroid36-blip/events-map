@@ -41,6 +41,14 @@ returns table (
   source_type text,
   owner_id uuid,
   recurrence jsonb,
+  -- контакты: строка таблицы админки их рисует (EventsTab:245-251), без них
+  -- после перехода на пагинацию контактная строка исчезнет молча (гейт dot-1195)
+  contact text,
+  contact_telegram text,
+  contact_whatsapp text,
+  contact_email text,
+  contact_phone text,
+  contact_instagram text,
   total_count bigint
 )
 language plpgsql
@@ -61,6 +69,8 @@ begin
            e.start_date, e.end_date, e.start_time, e.end_time,
            e.status, e.category_id, e.price, e.currency,
            e.source_type, e.owner_id, e.recurrence,
+           e.contact, e.contact_telegram, e.contact_whatsapp,
+           e.contact_email, e.contact_phone, e.contact_instagram,
            count(*) over() as total_count
       from public.events e
      where (p_status is null or e.status = p_status)
