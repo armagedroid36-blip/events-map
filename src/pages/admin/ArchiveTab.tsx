@@ -1,6 +1,11 @@
-// Вкладка «Архив» (админ): все завершившиеся мероприятия.
+// Вкладка «Архив» (админ): завершившиеся мероприятия.
 // Клик по строке — просмотр полной карточки (EventCard) в модалке;
 // админ может удалить архивное событие из карточки.
+//
+// Чтение — СТРАНИЦАМИ через RPC admin_events_page(status='archived'), а не
+// listArchived(): у select('*') по 8130 архивным строкам ~57 МБ на КАЖДОЕ
+// открытие вкладки, при том что на экране 20 строк. Фолбэк на listArchived —
+// если миграции ещё нет (RPC отсутствует).
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { getApi } from '../../lib/api';
@@ -9,33 +14,68 @@ import { formatDate } from '../../lib/dates';
 import EventCard from '../../components/EventCard';
 import type { Category, EventItem } from '../../lib/types';
 
+const PAGE_SIZE = 20;
+
 export default function ArchiveTab() {
   const { t } = useTranslation();
   const { user } = useAuth();
   const [events, setEvents] = useState<EventItem[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [selected, setSelected] = useState<EventItem | null>(null);
+  const [page, setPage] = useState(0);
+  const [total, setTotal] = useState(0);
+  const [version, setVersion] = useState(0);
 
-  async function load() {
-    const [evs, cats] = await Promise.all([
-      getApi().listArchived(),
-      getApi().getCategories(),
-    ]);
-    setEvents(evs);
-    setCategories(cats);
-  }
+  // Список: страница архива (20 строк). Строка страницы НЕ несёт описание и
+  // фотографии, поэтому карточка в модалке тянется целиком по id.
+  useEffect(() => {
+    let alive = true;
+    getApi()
+      .listEventsPage({ limit: PAGE_SIZE, offset: page * PAGE_SIZE, status: 'archived' })
+      .then((r) => {
+        if (!alive) return;
+        setEvents(r.items);
+        setTotal(r.total);
+      })
+      .catch((err) => console.error('Не удалось загрузить архив:', err));
+    return () => {
+      alive = false;
+    };
+  }, [page, version]);
 
   useEffect(() => {
-    load().catch((err) => console.error('Не удалось загрузить архив:', err));
+    getApi()
+      .getCategories()
+      .then(setCategories)
+      .catch((err) => console.error('Не удалось загрузить категории:', err));
   }, []);
 
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const safePage = Math.min(page, pages - 1);
+
+  // Доводка страницы, если после удаления список сузился.
+  useEffect(() => {
+    if (page > 0 && page * PAGE_SIZE >= total) setPage(pages - 1);
+  }, [total, pages, page]);
+
+  // Открытие карточки: полная строка по id (страница несёт 24 колонки).
+  async function openCard(row: EventItem) {
+    setSelected(row);
+    try {
+      const full = await getApi().getAdminEventById(row.id);
+      if (full) setSelected(full);
+    } catch (err) {
+      console.error('Не удалось загрузить карточку:', err);
+    }
+  }
+
   // Удаление из карточки: EventCard уже показал подтверждение — здесь только
-  // удаление, закрытие модалки и перезагрузка списка.
+  // удаление, закрытие модалки и перезагрузка страницы.
   async function handleDelete(id: string) {
     try {
       await getApi().deleteEvent(id);
       setSelected(null);
-      await load();
+      setVersion((v) => v + 1);
     } catch (err) {
       console.error('Не удалось удалить событие:', err);
       alert('Не удалось удалить событие');
@@ -57,7 +97,7 @@ export default function ArchiveTab() {
           key={ev.id}
           className="flex flex-col gap-1 rounded-lg border border-gray-200 bg-white p-3 sm:flex-row sm:items-center sm:justify-between"
         >
-          <button onClick={() => setSelected(ev)} className="min-w-0 flex-1 text-left">
+          <button onClick={() => openCard(ev)} className="min-w-0 flex-1 text-left">
             <span className="block break-words font-medium text-gray-900 hover:underline sm:truncate">
               {ev.title_ru || ev.title_en || ev.title}
             </span>
@@ -67,6 +107,29 @@ export default function ArchiveTab() {
           </button>
         </div>
       ))}
+
+      {/* Пагинация: архив большой (тысячи строк), в DOM только страница */}
+      {pages > 1 && (
+        <div className="mt-3 flex items-center justify-center gap-2">
+          <button
+            onClick={() => setPage((p) => Math.max(0, p - 1))}
+            disabled={safePage === 0}
+            className="rounded-md border border-gray-300 px-3 py-1 text-sm text-gray-600 hover:bg-gray-50 disabled:opacity-40"
+          >
+            ←
+          </button>
+          <span className="text-sm text-gray-500">
+            {safePage + 1} / {pages}
+          </span>
+          <button
+            onClick={() => setPage((p) => Math.min(pages - 1, p + 1))}
+            disabled={safePage >= pages - 1}
+            className="rounded-md border border-gray-300 px-3 py-1 text-sm text-gray-600 hover:bg-gray-50 disabled:opacity-40"
+          >
+            →
+          </button>
+        </div>
+      )}
 
       {/* Просмотр полной карточки архивного события */}
       {selected && (
