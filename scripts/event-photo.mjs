@@ -71,6 +71,17 @@ export function photoSizeOf(url) {
 }
 
 /**
+ * URL отдаёт картинку через сервис ресайза (?w=/?h=/?fit= и т.п.) — размер,
+ * снятый пробой, может не совпасть с тем, что получит браузер.
+ * @param {string} src безопасный абсолютный URL
+ */
+export function resizeSizedUrl(src) {
+  const q = String(src || '').split('?')[1] || '';
+  if (!q) return false;
+  return /(^|&)(w|h|width|height|fit|crop|resize|size)=/i.test(q);
+}
+
+/**
  * HTML-блок фото события: одна строка `<figure>` с `<img>`, либо '' когда
  * фото нет, URL небезопасен или это логотип-фолбэк.
  *
@@ -84,7 +95,12 @@ export function eventPhotoHtml(name, photoUrl, logoUrl = '') {
   if (!alt || !src) return '';
   const logo = safePhotoUrl(logoUrl);
   if (logo && src === logo) return '';
-  const dims = sizeAttrs(PHOTO_SIZES.get(src));
+  // Атрибуты размеров только у «честных» URL: у сервисов ресайза (?w=&h= в
+  // cyprus.bz и подобных) сервер отдаёт РАЗНЫЕ файлы разным клиентам, и размер,
+  // снятый пробой сборки, не совпадает с тем, что получит браузер
+  // (замер 1207: атрибут 516x332 при фактических 516x177) — резервировать
+  // неверную рамку хуже, чем не резервировать вовсе.
+  const dims = resizeSizedUrl(src) ? '' : sizeAttrs(PHOTO_SIZES.get(src));
   return (
     '  <figure class="event-photo">' +
     `<img src="${escAttr(src)}"${dims} alt="${escAttr(alt)}" loading="lazy" decoding="async">` +
