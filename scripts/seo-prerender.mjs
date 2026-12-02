@@ -3336,22 +3336,49 @@ let SNAPSHOT_DATA_ISO = null;
 
 function snapshotFallbackEvents(reason) {
   if (String(process.env.SEO_SNAPSHOT_FALLBACK || '') !== '1') return null;
-  const file = join(ROOT, 'public/data/events.json');
+  // Полный снимок (scripts/build-events-snapshot.mjs → events-full.json) —
+  // первый выбор: только в нём есть description*, photos и website. events.json
+  // — облегчённый файл для SPA, этих полей в нём нет по составу; он остаётся
+  // вторым источником, если полный снимок не собрался.
+  const files = [
+    join(ROOT, 'public/data/events-full.json'),
+    join(ROOT, 'public/data/events.json'),
+  ];
   let cards = null;
+  let raw = null;
+  let used = null;
+  let lastError = null;
   SNAPSHOT_DATA_ISO = null;
-  try {
-    const raw = JSON.parse(readFileSync(file, 'utf8'));
-    const gen = String(raw && !Array.isArray(raw) ? raw.generated_at || '' : '').slice(0, 10);
-    SNAPSHOT_DATA_ISO = /^\d{4}-\d{2}-\d{2}$/.test(gen) ? gen : null;
-    cards = Array.isArray(raw) ? raw : raw?.cards;
-  } catch {
-    console.error(`seo-prerender: фолбэк снапшота недоступен (${file} не читается) — падаю как раньше.`);
+  for (const file of files) {
+    try {
+      raw = JSON.parse(readFileSync(file, 'utf8'));
+      const list = Array.isArray(raw) ? raw : raw?.cards;
+      if (Array.isArray(list) && list.length >= 50) {
+        cards = list;
+        used = file;
+        break;
+      }
+      lastError = `${file}: карточек ${list?.length ?? 0} < 50`;
+    } catch (err) {
+      lastError = `${file}: ${err.message}`;
+    }
+  }
+  if (!cards) {
+    console.error(`seo-prerender: фолбэк снапшота недоступен (${lastError}) — падаю как раньше.`);
     return null;
   }
-  if (!Array.isArray(cards) || cards.length < 50) {
-    console.error(`seo-prerender: фолбэк снапшота отклонён (карточек ${cards?.length ?? 0} < 50).`);
-    return null;
-  }
+  const gen = String(raw && !Array.isArray(raw) ? raw.generated_at || '' : '').slice(0, 10);
+  SNAPSHOT_DATA_ISO = /^\d{4}-\d{2}-\d{2}$/.test(gen) ? gen : null;
+  const meta = raw && !Array.isArray(raw) ? raw.meta : null;
+  const withPhoto = cards.filter((c) => Array.isArray(c.photos) && c.photos.length).length;
+  const withText = cards.filter(
+    (c) => String(c.description_ru || c.description_en || c.description || '').trim().length > 0,
+  ).length;
+  console.warn(
+    `seo-prerender: снимок ${used.split(/[\\/]/).slice(-1)[0]}: ${cards.length} карточек, ` +
+      `с описанием ${withText}, с фото ${withPhoto}` +
+      (meta ? `, degraded=${meta.degraded}${meta.missing?.length ? ` (нет: ${meta.missing.join(', ')})` : ''}` : ''),
+  );
   const rows = cards
     .filter((c) => c && c.id && c.start_date)
     .map((c) => ({

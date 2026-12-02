@@ -110,6 +110,12 @@ jobs:
       - name: Зависимости
         run: npm ci --no-audit --no-fund
 
+      # Юнит + сквозной тест снапшота на локальной заглушке Supabase: правило
+      # «не понижать» (фото/описание/сайт не теряются) и аварийный снимок
+      # events-full.json при 402. Сети и реальной базы не требует.
+      - name: Тест снапшота («не понижать» + 402)
+        run: npm run test:snapshot
+
       # Кэш скачанных фото (Фаза 2, public/data/photos): скрипт photos-local
       # идемпотентен и пропускает уже лежащие файлы, но на чистом раннере их нет —
       # без кэша каждый прогон заново тянул бы ~500 файлов из Supabase Storage,
@@ -187,7 +193,7 @@ jobs:
       - name: Итоги сборки (счётчики)
         run: |
           echo "===== Итоги пре-рендера ====="
-          grep -E 'событий:|EN-событий|категорий:|ячеек|организаторов:|статей:|sitemap|битых ссылок' build.log || true
+          grep -E 'событий:|EN-событий|категорий:|ячеек|организаторов:|статей:|sitemap|битых ссылок|\[snapshot\] карточек|events-full|снимок ' build.log || true
           echo "===== Страницы в dist ====="
           echo "всего index.html:      $(find dist -name index.html -not -name 404.html | wc -l)"
           echo "страниц событий:       $(find dist/event -name index.html | wc -l) RU / $(find dist/en/event -name index.html | wc -l) EN"

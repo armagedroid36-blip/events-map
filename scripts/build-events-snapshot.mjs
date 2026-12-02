@@ -1,4 +1,12 @@
 import { isQuotaError, quotaSkip } from './lib/quota.mjs'; // 402 по квоте — не красный прогон
+import {
+  DESCRIPTION_MAX,
+  DESCRIPTION_MIN,
+  FULL_GZIP_BUDGET,
+  mergeNoDowngrade,
+  normalizeFullCard,
+  snapshotMeta,
+} from './lib/snapshot-merge.mjs';
 /**
  * Статический снапшот публичного списка событий: public/data/events.json
  *
@@ -22,8 +30,15 @@ import process from 'node:process';
 import zlib from 'node:zlib';
 
 const PAGE = 1000;
-const OUT_DIR = path.resolve('public/data');
+// Каталог вывода переопределяется только тестами (scripts/test-snapshot-live.mjs),
+// в сборке — public/data.
+const OUT_DIR = path.resolve(process.env.SNAPSHOT_OUT_DIR || 'public/data');
 const OUT_FILE = path.join(OUT_DIR, 'events.json');
+// Полный снимок для пре-рендера: SPA его не читает (её состав — events.json).
+// Здесь описания и фото, без которых аварийные страницы событий выходили
+// пустыми: 02.12.2026 на проде 1906/1906 страниц были без og:image и 1541 без
+// оригинального описания.
+const FULL_FILE = path.join(OUT_DIR, 'events-full.json');
 
 function fromDotEnv(name) {
   for (const file of ['.env.local', '.env.build', '.env']) {
@@ -166,16 +181,7 @@ function writeCitySnapshots(cards, categories, generatedAt) {
   }
 }
 
-async function main() {
-  // Категории тянем параллельно с карточками: ошибка по ним снапшот не валит.
-  const catsPromise = fetchCategories().catch((err) => {
-    console.warn(
-      isQuotaError(err)
-        ? 'База недоступна по квоте, пропуск'
-        : `[snapshot] категории не получены (${err.message}) — SPA прочитает живой REST`,
-    );
-    return [];
-  });
+async function collectActiveCards() {
   const cards = [];
   const seen = new Set();
   let pages = 0;
@@ -193,26 +199,292 @@ async function main() {
     // (пагинация не применилась) — останавливаемся, а не крутимся до таймаута.
     if (rows.length < PAGE || fresh === 0 || pages > 50) break;
   }
+  return cards;
+}
 
-  const categories = await catsPromise;
+async function main() {
+  // Категории тянем параллельно с карточками: ошибка по ним снапшот не валит.
+  const catsPromise = fetchCategories().catch((err) => {
+    console.warn(
+      isQuotaError(err)
+        ? 'База недоступна по квоте, пропуск'
+        : `[snapshot] категории не получены (${err.message}) — SPA прочитает живой REST`,
+    );
+    return [];
+  });
+  let cards = null;
+  let adoptedPayload = null;
+  let dbWorked = true;
+  try {
+    cards = await collectActiveCards();
+  } catch (err) {
+    // Основной снапшот не собрался (квота/402/сеть). Прошлый файл (если он
+    // есть) остаётся на месте; на чистом чекауте в Actions его нет — берём
+    // прод-снапшот, иначе деплой опубликует сайт без данных.
+    const had = fs.existsSync(OUT_FILE);
+    dbWorked = false;
+    console.log(
+      isQuotaError(err)
+        ? 'База недоступна по квоте, пропуск'
+        : `[snapshot] ошибка: ${err.message}. ${had ? 'Оставляю прошлый снапшот.' : 'Снапшота нет.'}`,
+    );
+    if (!had) {
+      try {
+        adoptedPayload = await adoptProdSnapshot(err.message);
+        cards = adoptedPayload.cards;
+        writeCitySnapshots(cards, adoptedPayload.categories ?? [], adoptedPayload.generated_at);
+      } catch (fallbackErr) {
+        console.warn(`[snapshot] прод-снапшот не взят: ${fallbackErr.message}. Сайт пойдёт в живой RPC.`);
+      }
+    }
+  }
+
+  const catFromDb = await catsPromise;
+  // Категории из прод-файла нужны, когда база молчит: иначе карта потеряет
+  // подписи категорий в фактах и фильтрах.
+  const categories =
+    catFromDb.length || !adoptedPayload?.categories ? catFromDb : adoptedPayload.categories;
+  if (cards) {
+    const payload = {
+      generated_at: new Date().toISOString(),
+      source: 'list_active_event_cards',
+      count: cards.length,
+      // Категории — в том же файле: карточке события они нужны для подписи в
+      // фактах и строки «Ещё события … · категория», и отдельный запрос к
+      // Supabase задерживал первый рендер на ~1 с (LCP).
+      categories,
+      cards,
+    };
+    fs.mkdirSync(OUT_DIR, { recursive: true });
+    fs.writeFileSync(OUT_FILE, JSON.stringify(payload));
+    const bytes = fs.statSync(OUT_FILE).size;
+    console.log(
+      `[snapshot] ${cards.length} карточек, ${categories.length} категорий, ${(bytes / 1024).toFixed(0)} КБ → ${path.relative(process.cwd(), OUT_FILE)}`,
+    );
+    // Компактные снимки по городам для страниц событий (см. writeCitySnapshots).
+    writeCitySnapshots(cards, categories, payload.generated_at);
+  }
+
+  // Полный снимок для пре-рендера. Строится всегда — и в живой сборке, и в
+  // аварийной: именно из него страницы событий берут описание и фото, когда
+  // БД закрыта по квоте.
+  const meta = await buildFullSnapshot({ dbWorked });
+  attachSnapshotMeta(meta);
+}
+
+/* ------------------------------------------------------------------ */
+/*  public/data/events-full.json — полный снимок для пре-рендера       */
+/* ------------------------------------------------------------------ */
+
+const PROD_FULL_URL =
+  process.env.SNAPSHOT_PROD_FULL_URL || 'https://mypins.site/data/events-full.json';
+
+function readJsonFile(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+/** Массив карточек из файла: снимки пишутся как { cards }, архив — как { events }. */
+function cardsOf(payload) {
+  const list = Array.isArray(payload) ? payload : payload?.cards ?? payload?.events;
+  return Array.isArray(list) ? list : null;
+}
+
+/** Живой полный набор: RPC list_active_events, пагинация limit/offset.
+ *  Отдаёт description* (обрезаны в RPC до 500 символов), photos, website —
+ *  то есть всё, чего нет в облегчённом list_active_event_cards. */
+async function fetchFullPage(from) {
+  const res = await fetch(`${url}/rest/v1/rpc/list_active_events?limit=${PAGE}&offset=${from}`, {
+    method: 'POST',
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${key}`,
+      'Content-Type': 'application/json',
+      Prefer: 'count=none',
+    },
+    body: '{}',
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const rows = await res.json();
+  if (!Array.isArray(rows)) throw new Error('ожидался массив строк');
+  return rows;
+}
+
+async function collectFullFromDb() {
+  const all = [];
+  const seen = new Set();
+  for (let from = 0; ; from += PAGE) {
+    const rows = await fetchFullPage(from);
+    let fresh = 0;
+    for (const row of rows) {
+      const id = String(row?.id ?? '');
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      all.push(row);
+      fresh += 1;
+    }
+    if (rows.length < PAGE || fresh === 0) break;
+  }
+  return all;
+}
+
+/** Прод-снимок: главный донор правила «не понижать». Отдаётся GitHub Pages
+ *  (мягкий лимит), поэтому доступен и когда база закрыта по квоте. */
+async function fetchProdFull() {
+  const res = await fetch(PROD_FULL_URL, {
+    headers: { 'User-Agent': 'hermes-dot-events/1.0' },
+    signal: AbortSignal.timeout(45_000),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const cards = cardsOf(await res.json());
+  if (!cards || cards.length < 50) {
+    throw new Error(`подозрительно мало карточек: ${cards ? cards.length : 'нет массива'}`);
+  }
+  return cards;
+}
+
+/** Уложить снимок в бюджет gzip: описания режем от 600 знаков вниз (не ниже
+ *  200 — абзацу на странице нужно минимум 200). Возвращает готовые карточки. */
+function fitToBudget(sourceCards, refById) {
+  const build = (descMax) => {
+    const cards = [];
+    for (const row of sourceCards) {
+      const card = normalizeFullCard(row, { descMax });
+      if (!card) continue;
+      const ref = refById.get(card.id);
+      cards.push(ref ? mergeNoDowngrade(card, ref, { descMax }) : card);
+    }
+    return cards;
+  };
+  let descMax = DESCRIPTION_MAX;
+  let cards = build(descMax);
+  for (;;) {
+    const json = JSON.stringify({ cards });
+    if (zlib.gzipSync(Buffer.from(json)).length <= FULL_GZIP_BUDGET || descMax <= DESCRIPTION_MIN) {
+      return { cards, descMax };
+    }
+    descMax -= 50;
+    cards = build(descMax);
+  }
+}
+
+/** План фото (scripts/data/photo-plan.json, лежит в репозитории) — локальный
+ *  донор фото на случай, когда база и прод-снимок фото не отдали: id события →
+ *  URL фото, собранный из базы раньше. Без него аварийная сборка теряла и те
+ *  фото, что уже были в плане. */
+function readPhotoPlanCards() {
+  const list = cardsOf(readJsonFile(path.resolve('scripts/data/photo-plan.json')));
+  if (!list) return null;
+  const out = [];
+  for (const item of list) {
+    const photo = typeof item?.photo === 'string' ? item.photo.trim() : '';
+    if (!item?.id || !photo) continue;
+    out.push({ id: String(item.id), photos: [photo] });
+  }
+  return out.length ? out : null;
+}
+
+async function buildFullSnapshot({ dbWorked }) {
+  // Доноры «не понижать»: прод-снимок (мягкий лимит Pages) и прошлая сборка.
+  let prodCards = null;
+  try {
+    prodCards = await fetchProdFull();
+  } catch (err) {
+    console.warn(`[snapshot] events-full с прода не взят: ${err.message}`);
+  }
+  const prevLocal = cardsOf(readJsonFile(FULL_FILE));
+
+  let sourceCards = null;
+  let mode = 'fallback';
+  if (dbWorked) {
+    try {
+      const rows = await collectFullFromDb();
+      if (rows.length) {
+        sourceCards = rows;
+        mode = 'live';
+      }
+    } catch (err) {
+      console.warn(
+        isQuotaError(err)
+          ? '[snapshot] events-full: база недоступна — беру прод-снимок'
+          : `[snapshot] events-full: RPC list_active_events не ответил (${err.message}) — беру прод-снимок`,
+      );
+    }
+  }
+  if (!sourceCards && prodCards) {
+    sourceCards = prodCards;
+    mode = 'prod';
+  }
+  if (!sourceCards && prevLocal && prevLocal.length >= 50) {
+    sourceCards = prevLocal;
+    mode = 'fallback';
+  }
+  if (!sourceCards) {
+    const localActive = cardsOf(readJsonFile(OUT_FILE));
+    if (localActive && localActive.length >= 50) {
+      sourceCards = localActive;
+      mode = 'fallback';
+    }
+  }
+  if (!sourceCards || !sourceCards.length) {
+    console.warn('[snapshot] events-full: нет источника (ни БД, ни прод, ни events.json) — файл не пишу');
+    return null;
+  }
+
+  // Эталон по id: прод-снимок, затем прошлая локальная сборка — поля защиты
+  // добираются по приоритету. Нормализуем доноров заранее, чтобы сравнивать
+  // одинаково усечённые описания.
+  const refById = new Map();
+  for (const donor of [prevLocal, prodCards, readPhotoPlanCards()]) {
+    if (!donor || donor === sourceCards) continue;
+    for (const row of donor) {
+      const card = normalizeFullCard(row, { descMax: DESCRIPTION_MAX });
+      if (!card) continue;
+      const known = refById.get(card.id);
+      refById.set(card.id, known ? mergeNoDowngrade(known, card) : card);
+    }
+  }
+
+  const { cards, descMax } = fitToBudget(sourceCards, refById);
+  const meta = snapshotMeta(cards, { mode, referenceCards: [...refById.values()], descMax });
   const payload = {
     generated_at: new Date().toISOString(),
-    source: 'list_active_event_cards',
+    source: mode === 'live' ? 'list_active_events' : mode === 'prod' ? PROD_FULL_URL : 'events.json',
+    mode,
     count: cards.length,
-    // Категории — в том же файле: карточке события они нужны для подписи в
-    // фактах и строки «Ещё события … · категория», и отдельный запрос к
-    // Supabase задерживал первый рендер на ~1 с (LCP).
-    categories,
+    meta,
     cards,
   };
   fs.mkdirSync(OUT_DIR, { recursive: true });
-  fs.writeFileSync(OUT_FILE, JSON.stringify(payload));
-  const bytes = fs.statSync(OUT_FILE).size;
+  fs.writeFileSync(FULL_FILE, JSON.stringify(payload));
+  const kb = (fs.statSync(FULL_FILE).size / 1024).toFixed(0);
+  const gzKb = (zlib.gzipSync(fs.readFileSync(FULL_FILE)).length / 1024).toFixed(0);
+  // Обязательная строка отчёта (её ищут в build.log при разборе аварийной сборки).
   console.log(
-    `[snapshot] ${cards.length} карточек, ${categories.length} категорий, ${(bytes / 1024).toFixed(0)} КБ → ${path.relative(process.cwd(), OUT_FILE)}`,
+    `[snapshot] карточек ${cards.length}, с описанием ${meta.with_description}, с фото ${meta.with_photos}, режим: ${mode}`,
   );
-  // Компактные снимки по городам для страниц событий (см. writeCitySnapshots).
-  writeCitySnapshots(cards, categories, payload.generated_at);
+  console.log(
+    `[snapshot] events-full: ${kb} КБ (gzip ${gzKb} КБ), описания ≤${descMax} знаков, ` +
+      `degraded=${meta.degraded}, missing=[${meta.missing.join(', ')}]`,
+  );
+  return meta;
+}
+
+/** meta пишется в ОБА файла: по ней видно, что сборка была аварийной и каких
+ *  полей не хватает (SPA её игнорирует). */
+function attachSnapshotMeta(meta) {
+  const value = meta || { degraded: true, missing: ['photos', 'description'], mode: 'none' };
+  try {
+    const payload = JSON.parse(fs.readFileSync(OUT_FILE, 'utf8'));
+    payload.meta = value;
+    fs.writeFileSync(OUT_FILE, JSON.stringify(payload));
+  } catch (err) {
+    console.warn(`[snapshot] meta в events.json не записана: ${err.message}`);
+  }
 }
 
 /** Аварийный источник снапшота, когда БД недоступна (квота/402/сеть):
@@ -220,7 +492,8 @@ async function main() {
  *  временем и содержит реальные карточки — это НЕ выдуманные данные. Без него
  *  деплой статики во время блока квоты публиковал бы сайт без data/events.json
  *  (файл в .gitignore, в Actions его нет) и карта пустела бы досрочно. */
-const PROD_SNAPSHOT_URL = 'https://mypins.site/data/events.json';
+const PROD_SNAPSHOT_URL =
+  process.env.SNAPSHOT_PROD_EVENTS_URL || 'https://mypins.site/data/events.json';
 
 async function adoptProdSnapshot(reason) {
   const why = isQuotaError(reason) ? 'База недоступна по квоте, пропуск' : reason;
@@ -234,12 +507,10 @@ async function adoptProdSnapshot(reason) {
   if (!payload || !Array.isArray(payload.cards) || payload.cards.length < 50) {
     throw new Error(`прод-снапшот подозрителен: карточек ${payload?.cards?.length ?? 'нет'}`);
   }
-  fs.mkdirSync(OUT_DIR, { recursive: true });
-  fs.writeFileSync(OUT_FILE, JSON.stringify(payload));
-  writeCitySnapshots(payload.cards, Array.isArray(payload.categories) ? payload.categories : [], payload.generated_at);
   console.log(
     `[snapshot] взят снапшот прода: ${payload.cards.length} карточек, generated_at ${payload.generated_at} (данные не свежие, но настоящие)`,
   );
+  return payload;
 }
 
 /**
@@ -508,20 +779,20 @@ async function buildOrgs() {
 
 main()
   .catch(async (err) => {
-    // Сборку не валим: прошлый снапшот (если есть) остаётся на месте. Если его
-    // нет (чистый чекаут в Actions) — подкладываем прод-снапшот, иначе деплой
-    // опубликует сайт без данных.
-    const had = fs.existsSync(OUT_FILE);
+    // Сборку не валим: прошлые снапшоты (если есть) остаются на месте.
     console.log(
       isQuotaError(err)
         ? 'База недоступна по квоте, пропуск'
-        : `[snapshot] ошибка: ${err.message}. ${had ? 'Оставляю прошлый снапшот.' : 'Снапшота нет.'}`,
+        : `[snapshot] ошибка: ${err.message}. Снапшоты не обновлены.`,
     );
-    if (!had) {
+    // Непредвиденный сбой: полного снимка может не быть вовсе. Пробуем собрать
+    // его из прод-файла/локальных источников — иначе страницы событий опять
+    // останутся без описания и фото.
+    if (!fs.existsSync(FULL_FILE)) {
       try {
-        await adoptProdSnapshot(err.message);
+        attachSnapshotMeta(await buildFullSnapshot({ dbWorked: false }));
       } catch (fallbackErr) {
-        console.warn(`[snapshot] прод-снапшот не взят: ${fallbackErr.message}. Сайт пойдёт в живой RPC.`);
+        console.warn(`[snapshot] events-full не собран: ${fallbackErr.message}`);
       }
     }
   })
@@ -529,6 +800,9 @@ main()
   // снапшот взят с прода, страницы прошедших событий и организаторов должны
   // остаться на проде (иначе sitemap сжимается вдвое).
   .then(async () => {
+    // Тестовый прогон сборщика (scripts/test-snapshot-live.mjs) не должен
+    // тянуть 30-мегабайтный архив и профили организаторов.
+    if (String(process.env.SNAPSHOT_SKIP_AUX || '') === '1') return;
     await buildArchive();
     await buildOrgs();
   })

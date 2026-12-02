@@ -55,6 +55,8 @@ __pycache__/
 
 # статический снапшот списка событий — генерируется сборкой (scripts/build-events-snapshot.mjs)
 public/data/events.json
+# полный снимок для пре-рендера (описания и фото) — тоже генерируется сборкой
+public/data/events-full.json
 
 # реестр страниц-алиасов — генерируется сборкой (scripts/build-alias-registry.mjs),
 # источник истины в репозитории — scripts/data/alias-urls.json
