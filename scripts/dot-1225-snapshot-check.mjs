@@ -102,6 +102,12 @@ for (const f of FILES) {
       `${f}: карточек ${cards.length}, generated_at ${gen || '—'}, возраст ${Number.isFinite(ageH) ? ageH.toFixed(1) + ' ч' : '—'}, ` +
         `degraded=${meta.degraded ?? '—'}, with_description ${withDesc}, with_photos ${withPhotos}`
       );
+    // Дрейф снимка: карточки, чья дата уже прошла, а карточка живёт в снимке как предстоящая.
+    // Серии (recurrence) не в счёт — у них прошедшая стартовая дата законна.
+    const today = new Date(now + 3 * 36e5).toISOString().slice(0, 10); // МСК
+    const hasRec = (c) => c.recurrence && typeof c.recurrence === 'object' && Object.keys(c.recurrence).length > 0;
+    const drift = cards.filter((c) => c.start_date && c.start_date < today && !hasRec(c)).length;
+    console.log(`  дрейф: ${drift} карточек с прошедшей датой без повтора (фронт отсеивает завершённые сам, так что это мера возраста снимка, а не список того, что видит пользователь)`);
     const genTs = gen ? Date.parse(gen) : NaN;
     const st = slotState(now, slot.getTime(), genTs);
     console.log(`  слот ${st.served ? 'обслужен снимком'
