@@ -314,10 +314,31 @@ const SITE_ORIGIN = (typeof config.siteUrl === 'string' ? config.siteUrl : '').r
 const IMAGE_CDN = 'https://wsrv.nl/';
 const SUPABASE_STORAGE_RE = /^https?:\/\/[^/]+\.supabase\.co\/storage\/v1\/object\/public\//i;
 
+/** Хосты-ИСТОЧНИКИ, отдающие ОРИГИНАЛ (сотни КБ JPEG без ресайза) — гоним
+ *  через тот же кэш-CDN (зеркало `scripts/seo-prerender.mjs`). URL с
+ *  параметрами ресайза не трогаем: источник уже отдал оптимизированный файл,
+ *  апскейл до 800 бывает тяжелее оригинала (cyprus.bz ?w=516&h=516). */
+const CDN_ORIGIN_HOSTS = new Set(['media.megatix.com.au']);
+const RESIZE_QUERY_RE = /[?&](w|h|width|height|fit|crop|resize|size)=/i;
+
+function originHost(url: string): string {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
 function viaImageCdn(url: string): string {
-  if (!SUPABASE_STORAGE_RE.test(url)) return url;
-  const params = [`url=${encodeURIComponent(url)}`, 'w=800', 'output=webp', 'q=78'];
-  return `${IMAGE_CDN}?${params.join('&')}`;
+  if (SUPABASE_STORAGE_RE.test(url)) {
+    const params = [`url=${encodeURIComponent(url)}`, 'w=800', 'output=webp', 'q=78'];
+    return `${IMAGE_CDN}?${params.join('&')}`;
+  }
+  if (CDN_ORIGIN_HOSTS.has(originHost(url)) && !RESIZE_QUERY_RE.test(url)) {
+    const params = [`url=${encodeURIComponent(url)}`, 'w=800', 'output=webp', 'q=78'];
+    return `${IMAGE_CDN}?${params.join('&')}`;
+  }
+  return url;
 }
 
 /** Варианты ключа для ссылки на фото (зеркало scripts/lib/photo-path.mjs):
