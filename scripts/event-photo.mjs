@@ -20,10 +20,31 @@
  */
 import { sizeAttrs } from './lib/image-size.mjs';
 
-/** Безопасный абсолютный http(s)-URL или '' (js:, data:, кавычки, пробелы — отказ). */
+/** Заглушка сайта-источника вместо фото события (og-default.png, placeholder…).
+ *  Такая картинка живая (200) и потому проходит пробу «мёртвый URL», но это НЕ
+ *  фото: cyprus.bz/og-default.png весит 295 КБ и уезжал на страницу события
+ *  (замер 1212: карточка 3f3976ff). Пробу «битая ссылка» это не заменяет. */
+const PLACEHOLDER_PHOTO_RE =
+  /(?:^|[\/_.-])(?:og-default|placeholder|no-image|noimage|default|dummy|blank|stub|logo|sprite)(?:[\/_.-]|$)/i;
+
+export function isPlaceholderPhoto(u) {
+  const s = String(u ?? '').trim();
+  if (!s) return false;
+  let path = s;
+  try {
+    path = new URL(s).pathname;
+  } catch {
+    /* относительный путь — проверяем как есть */
+  }
+  return PLACEHOLDER_PHOTO_RE.test(path) || PLACEHOLDER_PHOTO_RE.test(s.split('?')[0]);
+}
+
+/** Безопасный абсолютный http(s)-URL или '' (js:, data:, кавычки, пробелы — отказ;
+ *  заглушка сайта-источника — тоже отказ, это не фото события). */
 export function safePhotoUrl(u) {
   const s = String(u ?? '').trim();
   if (!s || /[\s"'<>]/.test(s)) return '';
+  if (isPlaceholderPhoto(s)) return '';
   let parsed;
   try {
     parsed = new URL(s);

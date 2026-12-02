@@ -321,6 +321,11 @@ const SUPABASE_STORAGE_RE = /^https?:\/\/[^/]+\.supabase\.co\/storage\/v1\/objec
 const CDN_ORIGIN_HOSTS = new Set(['media.megatix.com.au']);
 const RESIZE_QUERY_RE = /[?&](w|h|width|height|fit|crop|resize|size)=/i;
 
+/** Заглушка сайта-источника вместо фото (cyprus.bz/og-default.png, 295 КБ) —
+ *  зеркало `scripts/event-photo.mjs`: живая картинка, но не фото события. */
+const PLACEHOLDER_PHOTO_RE =
+  /(?:^|[/_.-])(?:og-default|placeholder|no-image|noimage|default|dummy|blank|stub|logo|sprite)(?:[/_.-]|$)/i;
+
 function originHost(url: string): string {
   try {
     return new URL(url).hostname.toLowerCase();
@@ -386,6 +391,7 @@ export function photoUrl(path: string): string {
   const absolute = /^https?:/i.test(src)
     ? src
     : `${config.supabaseUrl}/storage/v1/object/public/photos/${src}`;
+  if (PLACEHOLDER_PHOTO_RE.test(absolute)) return '';
   return viaImageCdn(absolute);
 }
 

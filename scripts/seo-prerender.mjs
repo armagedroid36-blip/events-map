@@ -103,7 +103,7 @@ if (!SUPABASE_URL || !ANON_KEY) {
 import { eventHasEn, eventPageHref, eventSlug } from '../src/lib/slug.ts';
 import * as liveDupe from './live-dupe-key.mjs';
 import { sourceLinkHtml } from './source-link.mjs';
-import { eventPhotoHtml, setPhotoSize, photoSizeCount } from './event-photo.mjs';
+import { eventPhotoHtml, setPhotoSize, photoSizeCount, isPlaceholderPhoto } from './event-photo.mjs';
 import { imageSizeFromBytes } from './lib/image-size.mjs';
 import { lookupLocalPhoto } from './lib/photo-path.mjs';
 
@@ -1062,6 +1062,9 @@ function absPhoto(p) {
   const abs = /^https?:\/\//i.test(s)
     ? s
     : `${SUPABASE_URL}/storage/v1/object/public/photos/${s.replace(/^\/+/, '')}`;
+  // Заглушка сайта-источника (cyprus.bz/og-default.png, 295 КБ) живая и проходит
+  // пробу «мёртвый URL», но это не фото события — в og:image/JSON-LD/страницу не идёт.
+  if (isPlaceholderPhoto(abs)) return '';
   return viaImageCdn(abs);
 }
 
