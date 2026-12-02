@@ -9,7 +9,28 @@ on:
   workflow_dispatch: {}
 
 jobs:
+  preflight:
+    # Под 402 (квота трафика) каждый слот расписания падал красным на первом чтении базы.
+    # Гейт читает одну строку events: 402+egress => collect пропускается (workflow зелёный),
+    # любая другая причина (сеть, 401, 5xx) => сбор идёт как раньше (fail-open).
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Гейт базы (402 egress -> пропуск сбора)
+        id: gate
+        run: node scripts/dot-1217-db-quota-gate.mjs
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE: ${{ secrets.SUPABASE_SERVICE_ROLE }}
+
   collect:
+    needs: preflight
+    if: needs.preflight.outputs.run == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
