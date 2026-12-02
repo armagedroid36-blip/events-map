@@ -31,6 +31,7 @@ function richRow(i) {
   const id = `11111111-0000-4000-8000-${String(i).padStart(12, '0')}`;
   return {
     id,
+    title: `Событие ${i}`,
     title_ru: `Событие ${i}`,
     title_en: `Event ${i}`,
     description_ru: `Описание события ${i}. `.repeat(20), // ~400 знаков
@@ -171,6 +172,8 @@ test('снапшот: живой режим, 402-режим и meta', async (t) 
   const activeIds = new Set(liveActive.cards.map((c) => c.id));
   assert.equal(fullIds.size, activeIds.size);
   for (const id of activeIds) assert.ok(fullIds.has(id), `id ${id} потерян`);
+  // title обязателен — без него пре-рендер не пишет ни одной активной страницы
+  assert.equal(liveFull.cards.filter((c) => typeof c.title === 'string').length, LIVE_COUNT);
 
   // ≥95 % карточек с описанием и фото, у которых они есть в RPC
   const withDesc = liveFull.cards.filter((c) => c.description_ru || c.description_en).length;

@@ -17,8 +17,12 @@ export const FULL_GZIP_BUDGET = 400 * 1024;
 /** Поля, которые запрещено терять (ТЗ «не понижать»). */
 export const PROTECTED_FIELDS = ['photos', 'description', 'website'];
 
-/** Текстовые поля карточки — как в RPC list_active_events и src/lib/types.ts. */
+/** Текстовые поля карточки — как в RPC list_active_events и src/lib/types.ts.
+ *  `title` обязателен: пре-рендер пропускает карточку без строкового title
+ *  (заголовок-оригинал, когда перевода нет), и без него из снимка выходило
+ *  0 активных страниц — поймано на первом же прогоне CI (02.12.2026). */
 const TEXT_FIELDS = [
+  'title',
   'title_ru',
   'title_en',
   'website',
@@ -34,6 +38,13 @@ const TEXT_FIELDS = [
   'end_time',
   'currency',
   'category_id',
+  'owner_id',
+  'org_display_name',
+  'org_avatar_url',
+  'updated_at',
+  'created_at',
+  'status',
+  'language',
 ];
 
 const NUMBER_FIELDS = ['lat', 'lng', 'price'];
@@ -84,6 +95,12 @@ export function normalizeFullCard(row, { descMax = DESCRIPTION_MAX } = {}) {
     if (Number.isFinite(num)) card[key] = num;
   }
   if (typeof row.donation === 'boolean') card.donation = row.donation;
+  if (typeof row.is_international === 'boolean') card.is_international = row.is_international;
+  if (typeof row.sold_out === 'boolean') card.sold_out = row.sold_out;
+  if (Array.isArray(row.languages)) {
+    const langs = row.languages.filter((l) => hasText(l)).slice(0, 4);
+    if (langs.length) card.languages = langs;
+  }
   if (row.recurrence && typeof row.recurrence === 'object') card.recurrence = row.recurrence;
   return card;
 }

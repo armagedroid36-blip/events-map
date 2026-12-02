@@ -92,3 +92,14 @@ test('описание в снапшоте не длиннее потолка', 
   const { cards } = assemble([long], []);
   assert.equal(cards[0].description_ru.length, DESCRIPTION_MAX);
 });
+
+test('title сохраняется: без него пре-рендер пропускает карточку целиком', () => {
+  const card = normalizeFullCard({
+    id: 'evt-1',
+    title: 'Оригинальный заголовок',
+    title_ru: 'Перевод',
+    start_date: '2026-12-10',
+  });
+  assert.equal(card.title, 'Оригинальный заголовок');
+  assert.equal(card.title_ru, 'Перевод');
+});

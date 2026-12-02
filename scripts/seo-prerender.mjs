@@ -3387,6 +3387,10 @@ function snapshotFallbackEvents(reason) {
       // считал их активными и снимал с публикации в пользу архивной копии —
       // 109 событий исчезали из sitemap (10.11.2026).
       status: c.status ?? 'active',
+      // title — оригинальный заголовок. Пре-рендер пропускает карточку без
+      // строкового title, поэтому подстраховываемся переводом: снимок без
+      // title один раз уже дал 0 активных страниц (02.12.2026).
+      title: typeof c.title === 'string' && c.title ? c.title : c.title_ru || c.title_en || '',
       description: c.description ?? '',
       description_ru: c.description_ru ?? '',
       description_en: c.description_en ?? '',

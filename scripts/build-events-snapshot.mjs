@@ -419,10 +419,6 @@ async function buildFullSnapshot({ dbWorked }) {
     sourceCards = prodCards;
     mode = 'prod';
   }
-  if (!sourceCards && prevLocal && prevLocal.length >= 50) {
-    sourceCards = prevLocal;
-    mode = 'fallback';
-  }
   if (!sourceCards) {
     const localActive = cardsOf(readJsonFile(OUT_FILE));
     if (localActive && localActive.length >= 50) {
