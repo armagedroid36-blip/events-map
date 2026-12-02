@@ -78,6 +78,28 @@ if (rowsLiteral < files.length) {
   pass++;
 }
 
+// G4 (1215): `start_date` в базе — тип date, а сайт/архивация/дедуп сравнивают её КАК СТРОКУ
+// YYYY-MM-DD. Значит любой сборщик, который кладёт start_date, обязан иметь нормализатор даты
+// в ISO-день. Проверено на живых данных (dot-1215-payload-invariants: 1297 карточек,
+// не-ISO дат 0) — то есть сейчас нормализатор есть у всех, гейт закрывает регресс.
+// Нормализаторы даты в ISO-день: UTC-срез ISO-строки, `.slice(0,10)`, локальный сборщик
+// `isoLocal/isoDay` (getFullYear+padStart — нужен для кипрской локальной зоны, toISOString
+// там съезжает на день), имя `iso(`/`ISO_DAY`, явная проверка формата.
+const ISO_DATE_NORM = /toISOString\(\)\.slice\(0,\s*10\)|\.slice\(0,\s*10\)|function iso(Local|Day|Date)?\s*\(|const iso\s*=|ISO_DAY|getFullYear\(\)[\s\S]{0,240}padStart\(2/;
+let dateSites = 0;
+for (const f of files) {
+  const t = readFileSync(path.join(DIR, f), 'utf8');
+  if (!/^\s*start_date\s*[:,]/m.test(t)) continue;
+  dateSites++;
+  if (ISO_DATE_NORM.test(t)) pass++;
+  else { problems.push(`${f} G4 start_date без ISO-нормализатора даты`); fail++; }
+}
+if (dateSites < 4) { problems.push(`G4 слепота: сборщиков с start_date найдено ${dateSites}`); fail++; }
+// Граница G4: проверяется НАЛИЧИЕ нормализатора в сборщике, а не то, что каждая строка пейлоада
+// им пользуется (построчный анализ давал 13 ложных провалов на нормализованных переменных).
+// Сторона ДАННЫХ закрыта сенсором dot-1215-payload-invariants (1297 живых карточек, не-ISO 0).
+
+
 console.log(`Файлов: ${files.length}; строк-пейлоадов со status=moderation: ${rowsLiteral}; insert-сайтов: ${insertSites}`);
 console.log(`Проверок: PASS ${pass}, FAIL ${fail}`);
 for (const p of problems) console.log(`  FAIL ${p}`);
