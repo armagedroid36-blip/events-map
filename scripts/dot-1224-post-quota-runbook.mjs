@@ -21,7 +21,9 @@ const STEPS = [
 const MANUAL = [
   'миграции 20261201a + 20261201b — SQL-редактор Supabase (PAT/Management API в .env нет)',
   'сбор: dispatch collect-events.yml (гейт сам вернёт run=true) — Вьетнам первым, затем Кипр',
-  'после сбора: приёмка beta 1.58 — data/events-full.json degraded=false, with_description>0',
+  'пересборка снимка: dispatch rebuild-pages.yml — его расписание 05:10Z/17:50Z не совпадает с ручным сбором (до 11 ч старый снимок)',
+  'после пересборки: node scripts/dot-1225-snapshot-check.mjs (ожидание: degraded=false, with_description > 0, exit 0)',
+  'приёмка beta 1.58 — data/events-full.json degraded=false, with_description > 0',
 ];
 
 const lint = process.env.CONTROL === '1'
