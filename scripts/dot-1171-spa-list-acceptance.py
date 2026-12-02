@@ -102,6 +102,19 @@ async def collect_list():
         return json.loads(out)
 
 
+def city_of(text):
+    m = re.search(r'•\s*([^,•]+)', text)
+    return norm(m.group(1)) if m else ''
+
+
+def city_ok(card, item_text):
+    ci = city_of(item_text)
+    cc = norm(str(card.get('city') or '').split(',')[0])
+    if not ci or not cc:
+        return True
+    return ci.startswith(cc) or cc.startswith(ci)
+
+
 def main():
     data = asyncio.run(collect_list())
     cards = json.load(urllib.request.urlopen(SNAP, timeout=60)).get('cards') or []
@@ -117,7 +130,16 @@ def main():
         m = re.search(r'(\d{1,2})\.(\d{2})', it)
         md = (int(m.group(2)), int(m.group(1))) if m else None
         n = norm(re.split(r'\b(?:Пн|Вт|Ср|Чт|Пт|Сб|Вс)\b', it)[0])
-        hit = next((cs for name, cs in by_name.items() if len(name) > 8 and name in n), None)
+        # имя в списке бывает ПРЕФИКСОМ чужой карточки («Olaf's Christmas Journey 2026» есть
+        # и у лимасольской, и у никосийской постановки) => берём самое ДЛИННОЕ совпадение
+        # и требуем совпадения города из строки списка (ложный DEFECT 1209)
+        best = None
+        for name, cs in by_name.items():
+            if len(name) > 8 and name in n:
+                cand = [c for c in cs if city_ok(c, it)]
+                if cand and (best is None or len(name) > best[0]):
+                    best = (len(name), cand)
+        hit = best[1] if best else None
         if not hit:
             unknown += 1
             continue
