@@ -1020,9 +1020,25 @@ const LOCAL_PHOTO_PREFIX = `${SITE_URL}/data/photos/`;
 const IMAGE_CDN = 'https://wsrv.nl/';
 const SUPABASE_STORAGE_RE = /^https?:\/\/[^/]+\.supabase\.co\/storage\/v1\/object\/public\//i;
 
-function viaImageCdn(url) {
-  if (!SUPABASE_STORAGE_RE.test(url)) return url;
+/** Хосты-ИСТОЧНИКИ, которые отдают ОРИГИНАЛ (сотни КБ JPEG без ресайза):
+ *  такие картинки гоним через тот же кэш-CDN. Проверено живой пробой:
+ *  media.megatix.com.au 312 463 б JPEG → 94 766 б webp (w=800, q=78).
+ *  URL с параметрами ресайза (?w=&h=) не трогаем: источник уже отдал
+ *  оптимизированный файл, а апскейл до 800 бывает ТЯЖЕЛЕЕ оригинала
+ *  (cyprus.bz ?w=516&h=516: 68 100 б → 76 252 б). */
+const CDN_ORIGIN_HOSTS = new Set(['media.megatix.com.au']);
+const RESIZE_QUERY_RE = /[?&](w|h|width|height|fit|crop|resize|size)=/i;
+
+function imageCdnUrl(url) {
   return `${IMAGE_CDN}?url=${encodeURIComponent(url)}&w=800&output=webp&q=78`;
+}
+
+function viaImageCdn(url) {
+  if (SUPABASE_STORAGE_RE.test(url)) return imageCdnUrl(url);
+  if (CDN_ORIGIN_HOSTS.has(urlHost(url)) && !RESIZE_QUERY_RE.test(url)) {
+    return imageCdnUrl(url);
+  }
+  return url;
 }
 
 /** Кэш проверок «локальный файл фото на диске» — absPhoto зовётся на каждое
