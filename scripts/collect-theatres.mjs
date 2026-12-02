@@ -598,7 +598,10 @@ async function prepareInsert(ev, src, index) {
     title: ev.title,
     title_ru: isCyr(ev.title) ? ev.title : null,
     title_en: ev.title_en || (!isCyr(ev.title) ? ev.title : null),
-    description: ev.description,
+    // events.description — NOT NULL: страница-источник без описания даёт null из
+    // theatre-llm (normalizeEvent), и вставка падала бы на КАЖДОЙ такой карточке
+    // (тот же класс, что Мегатикс 16.11.2026). Пустая строка — норма источников без текста.
+    description: ev.description || '',
     description_ru: descRu,
     description_en: descEn,
     source_lang: lang,
@@ -830,7 +833,7 @@ async function main() {
       title: s.title,
       title_ru: s.title,
       title_en: s.title_en,
-      description: s.description,
+      description: s.description || '',
       description_ru: s.description,
       description_en: s.description_en,
       source_lang: 'ru',

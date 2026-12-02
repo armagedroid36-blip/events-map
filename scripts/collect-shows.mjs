@@ -126,7 +126,7 @@ async function main() {
       title: s.title,
       title_ru: s.title,
       title_en: s.title_en,
-      description: s.description,
+      description: s.description || '',
       description_ru: s.description,
       description_en: s.description_en,
       source_lang: 'ru',
