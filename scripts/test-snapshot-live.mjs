@@ -129,6 +129,9 @@ function runBuilder(outDir, base) {
       SNAPSHOT_SKIP_AUX: '1',
       SNAPSHOT_PROD_FULL_URL: `${base}/data/events-full.json`,
       SNAPSHOT_PROD_EVENTS_URL: `${base}/data/events-full.json`,
+      // Кэш текстов пишем рядом с тестовым снимком, а не в scripts/data
+      // репозитория: тест не должен менять отслеживаемые файлы.
+      EVENT_TEXTS_CACHE: join(outDir, 'event-texts.json.gz'),
     };
     delete env.SUPABASE_SERVICE_ROLE;
     const child = spawn(process.execPath, [SCRIPT], { cwd: ROOT, env });

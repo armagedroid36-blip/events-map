@@ -7,6 +7,13 @@ import {
   normalizeFullCard,
   snapshotMeta,
 } from './lib/snapshot-merge.mjs';
+import {
+  CACHE_FILE as TEXT_CACHE_FILE,
+  cacheToCards,
+  loadCache as loadTextCache,
+  mergeCards as mergeTextCards,
+  refresh as refreshTextCache,
+} from './event-texts-cache.mjs';
 /**
  * Статический снапшот публичного списка событий: public/data/events.json
  *
@@ -293,6 +300,15 @@ function cardsOf(payload) {
   return Array.isArray(list) ? list : null;
 }
 
+/** Сколько карточек несут хоть какое-то описание (для отчёта о кэше). */
+function countWithDescription(cards) {
+  return (Array.isArray(cards) ? cards : []).filter((row) =>
+    [row?.description, row?.description_ru, row?.description_en].some(
+      (v) => typeof v === 'string' && v.trim(),
+    ),
+  ).length;
+}
+
 /** Живой полный набор: RPC list_active_events, пагинация limit/offset.
  *  Отдаёт description* (обрезаны в RPC до 500 символов), photos, website —
  *  то есть всё, чего нет в облегчённом list_active_event_cards. */
@@ -397,6 +413,17 @@ async function buildFullSnapshot({ dbWorked }) {
     console.warn(`[snapshot] events-full с прода не взят: ${err.message}`);
   }
   const prevLocal = cardsOf(readJsonFile(FULL_FILE));
+  // Durable-копия текстов из репозитория (scripts/data/event-texts.json.gz).
+  // Единственный донор, который переживает и квоту Supabase, и чистый раннер CI:
+  // прод-снимок к моменту аварии уже сам без описаний, локальной прошлой сборки
+  // в Actions нет вовсе.
+  const textCache = loadTextCache();
+  const textCacheSize = Object.keys(textCache).length;
+  if (textCacheSize) {
+    console.log(
+      `[snapshot] кэш текстов: ${textCacheSize} записей (${path.relative(process.cwd(), TEXT_CACHE_FILE)})`,
+    );
+  }
 
   let sourceCards = null;
   let mode = 'fallback';
@@ -431,11 +458,24 @@ async function buildFullSnapshot({ dbWorked }) {
     return null;
   }
 
+  // Аварийный режим: у прод-снимка и events.json описаний уже нет (первая
+  // деградировавшая сборка стала эталоном «не понижать»). Возвращаем тексты
+  // из кэша репозитория прямо в источник — до нормализации и бюджета gzip.
+  if (mode !== 'live' && textCacheSize) {
+    const before = countWithDescription(sourceCards);
+    sourceCards = mergeTextCards(sourceCards, textCache, { descMax: DESCRIPTION_MAX });
+    const after = countWithDescription(sourceCards);
+    console.log(
+      `[snapshot] тексты из кэша: карточек с описанием ${before} → ${after} (режим ${mode})`,
+    );
+  }
+
   // Эталон по id: прод-снимок, затем прошлая локальная сборка — поля защиты
   // добираются по приоритету. Нормализуем доноров заранее, чтобы сравнивать
-  // одинаково усечённые описания.
+  // одинаково усечённые описания. Кэш текстов из репозитория — последний донор:
+  // он нужен именно тогда, когда остальные уже без описаний.
   const refById = new Map();
-  for (const donor of [prevLocal, prodCards, readPhotoPlanCards()]) {
+  for (const donor of [prevLocal, prodCards, readPhotoPlanCards(), cacheToCards(textCache)]) {
     if (!donor || donor === sourceCards) continue;
     for (const row of donor) {
       const card = normalizeFullCard(row, { descMax: DESCRIPTION_MAX });
@@ -467,6 +507,22 @@ async function buildFullSnapshot({ dbWorked }) {
     `[snapshot] events-full: ${kb} КБ (gzip ${gzKb} КБ), описания ≤${descMax} знаков, ` +
       `degraded=${meta.degraded}, missing=[${meta.missing.join(', ')}]`,
   );
+  // Живая база: пополняем durable-копию текстов (файл коммитит CI отдельным
+  // шагом). Ошибка кэша сборку не валит — остаётся прошлая копия.
+  if (dbWorked) {
+    try {
+      const stats = await refreshTextCache({ url, key });
+      console.log(
+        `[snapshot] кэш текстов: ${stats.count} событий (${stats.source}, строк ${stats.rows}, ` +
+          `новых ${stats.added}, обновлено ${stats.updated}), gzip ${(stats.gzip / 1024).toFixed(0)} КБ` +
+          (stats.cap
+            ? `, описания ≤${stats.cap}${stats.secondary ? '' : ', одна локализация (бюджет)'}`
+            : ''),
+      );
+    } catch (err) {
+      console.warn(`[snapshot] кэш текстов не обновлён: ${err.message}`);
+    }
+  }
   return meta;
 }
 
