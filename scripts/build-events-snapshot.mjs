@@ -135,6 +135,25 @@ function cityPathOf(rawCity) {
     'seminyak', 'семиньяк', 'kuta', 'кута', 'denpasar', 'gianyar',
   ];
   if (baliKeys.some((k) => city.includes(k))) return 'bali';
+  // 1.24: кипрские города со своей посадочной (beta 1.23 в CityPath). Клиент
+  // просит data/events-<city>.json именно для них, а раньше все они
+  // сворачивались в 'cyprus' ⇒ 404 и полный снимок 235 КБ вместо своего.
+  if (city.includes('никосия') || city.includes('nicosia') ||
+      city.includes('lefkosia') || city.includes('lefkosa') ||
+      city.includes('strovolos') || city.includes('latsia')) {
+    return 'nicosia';
+  }
+  if (city.includes('лимасол') || city.includes('limassol') ||
+      city.includes('lemesos') || city.includes('lemessos')) {
+    return 'limassol';
+  }
+  if (city.includes('ларнака') || city.includes('larnaca') || city.includes('larnaka')) {
+    return 'larnaca';
+  }
+  if (city.includes('пафос') || city.includes('paphos') || city.includes('pafos') ||
+      city.includes('peyia') || city.includes('pegeia') || city.includes('kouklia')) {
+    return 'paphos';
+  }
   const cyprusKeys = [
     'кипр', 'cyprus',
     'лимасол', 'limassol', 'lemesos', 'lemessos',
@@ -157,12 +176,21 @@ const CITY_SNAPSHOT_LIMIT = 300;
  *  ей хватает своего города (маркеры, «Похожие события», даты серии), а общий
  *  файл в 187 КБ на мобильной сети грузился 0,6-1,5 с и держал карточку. */
 function writeCitySnapshots(cards, categories, generatedAt) {
+  // Городские пути Кипра: у четырёх городов своя посадочная, но страна
+  // (/cyprus/) остаётся ОБЪЕДИНЕНИЕМ всех кипрских событий — иначе островная
+  // карточка потеряет остальные города. Поэтому кипрская карточка попадает и
+  // в свой город, и в общий снимок страны.
+  const CYPRUS_PATHS = new Set(['cyprus', 'nicosia', 'limassol', 'larnaca', 'paphos']);
   const groups = new Map();
+  const push = (key, card) => {
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(card);
+  };
   for (const card of cards) {
     const key = cityPathOf(card.city);
     if (!key) continue;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(card);
+    push(key, card);
+    if (key !== 'cyprus' && CYPRUS_PATHS.has(key)) push('cyprus', card);
   }
   for (const [city, list] of groups) {
     const ordered = list
@@ -210,6 +238,19 @@ async function collectActiveCards() {
 }
 
 async function main() {
+  // Офлайн-режим городских снимков: CITY_FROM_FILE=<path> пересобирает только
+  // /data/events-<city>.json из локального снимка (нужен, когда база под 402,
+  // а городские файлы надо доехать до города). База не читается.
+  if (process.env.CITY_FROM_FILE) {
+    const doc = JSON.parse(fs.readFileSync(process.env.CITY_FROM_FILE, 'utf8'));
+    const cards = Array.isArray(doc?.cards) ? doc.cards : [];
+    const categories = Array.isArray(doc?.categories) ? doc.categories : [];
+    if (!cards.length) throw new Error(`CITY_FROM_FILE: в ${process.env.CITY_FROM_FILE} нет cards`);
+    fs.mkdirSync(OUT_DIR, { recursive: true });
+    writeCitySnapshots(cards, categories, doc?.generated_at ?? new Date().toISOString());
+    process.env.SNAPSHOT_SKIP_AUX = '1'; // архив/огрг-профили из базы не тянем
+    return;
+  }
   // Категории тянем параллельно с карточками: ошибка по ним снапшот не валит.
   const catsPromise = fetchCategories().catch((err) => {
     console.warn(
