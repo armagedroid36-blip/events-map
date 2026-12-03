@@ -172,6 +172,27 @@ function cityPathOf(rawCity) {
 /** Потолок событий в городском снимке = потолок маркеров карты события */
 const CITY_SNAPSHOT_LIMIT = 300;
 
+/** Реальное правило повтора (то же определение, что в archive-past.mjs):
+ *  jsonb 'null', NULL и пустой объект правилом не считаются. */
+function hasRule(rec) {
+  return Boolean(rec && typeof rec === 'object' && !Array.isArray(rec) && typeof rec.freq === 'string' && rec.freq);
+}
+
+/** Порядок карточек внутри городского снимка: сначала ЖИВЫЕ (предстоящие и
+ *  регулярные), потом прошедшие.
+ *
+ *  Зачем (замер 1243): снимок общего файла несёт и прошедшие карточки, а потолок
+ *  в 300 резал город по простой сортировке даты ПО ВОЗРАСТАНИЮ — то есть первыми
+ *  в файл попадали ПРОШЕДШИЕ. У Никосии из 457 карточек в файл влезало 300, и
+ *  последняя дата была 14.12.2026 при событиях до марта 2027; у Лимасола 342
+ *  против 300 (хвост после 06.01.2027 не доезжал). Страница такого события
+ *  своего города не находила и грузила общий снимок на 205 КБ вместо 45 КБ. */
+function cityOrderKey(card, today) {
+  const day = String(card.end_date || card.start_date || '').slice(0, 10);
+  const live = hasRule(card.recurrence) || !day || day >= today;
+  return live ? 0 : 1;
+}
+
 /** Снимки по городам: /data/events-<cityPath>.json. Нужны странице события —
  *  ей хватает своего города (маркеры, «Похожие события», даты серии), а общий
  *  файл в 187 КБ на мобильной сети грузился 0,6-1,5 с и держал карточку. */
@@ -192,11 +213,13 @@ function writeCitySnapshots(cards, categories, generatedAt) {
     push(key, card);
     if (key !== 'cyprus' && CYPRUS_PATHS.has(key)) push('cyprus', card);
   }
+  const today = new Date().toISOString().slice(0, 10);
   for (const [city, list] of groups) {
     const ordered = list
       .slice()
       .sort(
         (a, b) =>
+          cityOrderKey(a, today) - cityOrderKey(b, today) ||
           String(a.start_date ?? '').localeCompare(String(b.start_date ?? '')) ||
           String(a.id).localeCompare(String(b.id)),
       )
@@ -212,7 +235,12 @@ function writeCitySnapshots(cards, categories, generatedAt) {
     const file = path.join(OUT_DIR, `events-${city}.json`);
     fs.writeFileSync(file, JSON.stringify(payload));
     const kb = (fs.statSync(file).size / 1024).toFixed(0);
-    console.log(`[snapshot] ${city}: ${ordered.length} карточек, ${kb} КБ → ${path.relative(process.cwd(), file)}`);
+    const past = ordered.filter((c) => cityOrderKey(c, today) === 1).length;
+    const liveDays = ordered.filter((c) => cityOrderKey(c, today) === 0).map((c) => String(c.start_date ?? '').slice(0, 10));
+    const lastLive = liveDays.length ? liveDays.sort().at(-1) : '';
+    console.log(
+      `[snapshot] ${city}: ${ordered.length} карточек (живых ${ordered.length - past}, прошедших ${past}), живые до ${lastLive}, ${kb} КБ → ${path.relative(process.cwd(), file)}`,
+    );
   }
 }
 
