@@ -38,13 +38,26 @@ SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
 
 def load():
-    if not os.path.exists(SNAPSHOT):
+    """Снимок берём СВЕЖИМ; кэш — только фолбэк при сетевом сбое.
+
+    Питфол 1257: прежняя версия кэшировала снимок навсегда и повторный прогон
+    читал данные ДО правки — сенсор рапортовал ENTITY 2 на уже исправленной
+    витрине. Возвращает (data, is_cached).
+    """
+    try:
         with urllib.request.urlopen(URL, timeout=30) as r:
             data = json.loads(r.read().decode("utf-8"))
-        with open(SNAPSHOT, "wb") as f:
-            f.write(json.dumps(data, ensure_ascii=False).encode("utf-8"))
-    with open(SNAPSHOT, encoding="utf-8") as f:
-        return json.load(f)
+        try:
+            with open(SNAPSHOT, "wb") as f:
+                f.write(json.dumps(data, ensure_ascii=False).encode("utf-8"))
+        except OSError:
+            pass
+        return data, False
+    except Exception as e:  # сеть/CDN — добираем кэшем, но помечаем это в отчёте
+        if os.path.exists(SNAPSHOT):
+            with open(SNAPSHOT, encoding="utf-8") as f:
+                return json.load(f), True
+        raise SystemExit(f"СБОЙ ЗАМЕРА: снимок не прочитан ({e})")
 
 
 def cards_of(data):
@@ -123,8 +136,10 @@ def check(c):
 
 
 def main():
-    data = load()
+    data, cached = load()
     cards = cards_of(data)
+    gen = s(data.get("generated_at")) if isinstance(data, dict) else ""
+    print(f"снимок: generated_at {gen or '—'}" + ("  [КЭШ: сеть недоступна]" if cached else "  [свежий]"))
     control = os.environ.get("CONTROL") == "1"
     if control:
         cards = list(cards) + [
