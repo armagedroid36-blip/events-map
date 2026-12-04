@@ -1,4 +1,5 @@
 import { isQuotaError, quotaSkip } from './lib/quota.mjs'; // 402 по квоте — не красный прогон
+import { decodeEntities, decodeEventEntitiesAll } from './html-entities.mjs'; // сущности источников в тексте
 import {
   DESCRIPTION_MAX,
   DESCRIPTION_MIN,
@@ -314,6 +315,10 @@ async function main() {
       }
     }
   }
+
+  // Сущности источников («&amp;», «&#8217;») снимаем ДО публикации снимка:
+  // витрина экранирует текст сама, иначе на странице видно «&amp;» (dot-1255).
+  if (Array.isArray(cards)) cards = decodeEventEntitiesAll(cards);
 
   const catFromDb = await catsPromise;
   // Категории из прод-файла нужны, когда база молчит: иначе карта потеряет
@@ -675,7 +680,8 @@ function writeArchiveLite(payload) {
     const o = {};
     for (const k of ARCHIVE_LITE_FIELDS) {
       if (e[k] === undefined || e[k] === null) continue;
-      o[k] = /^description/.test(k) ? String(e[k]).slice(0, 300) : e[k];
+      const raw = /^description/.test(k) ? String(e[k]).slice(0, 300) : e[k];
+      o[k] = typeof raw === 'string' ? decodeEntities(raw) : raw;
     }
     if (Array.isArray(o.photos)) o.photos = o.photos.slice(0, 1);
     buckets[archiveShardOf(e.id)].push(o);

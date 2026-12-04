@@ -1,4 +1,5 @@
 import { isQuotaError, isQuotaText, quotaSkip } from './lib/quota.mjs'; // 402 по квоте — не красный прогон
+import { decodeEntities, decodeEventEntitiesAll } from './html-entities.mjs'; // сущности источников в тексте
 // SEO-пререндер (beta 0.14): после `vite build` генерирует в dist/ физические
 // index.html для /bali, /da-nang, /nha-trang, каждого активного
 // /event/<id>/<slug>, публичных профилей /org/<id>, блога /blog и статей
@@ -981,7 +982,9 @@ function articleJsonLd(article, url, lang = 'ru') {
 
 /** HTML/XML-экранирование (& < > " ') — для значений АТРИБУТОВ meta/link */
 function esc(s) {
-  return s
+  // Текст из базы приходит СЫРЫМ: сущности источника («&amp;», «&#8217;»)
+  // снимаем здесь, иначе страница печатает их буквально (dot-1255).
+  return decodeEntities(String(s))
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -1412,7 +1415,9 @@ function cutSafe(s, max) {
 
 /** Убрать HTML-теги и схлопнуть пробелы/переносы (описания в meta и JSON-LD) */
 function cleanText(text) {
-  return String(text ?? '')
+  // decodeEntities — до снятия тегов: «&#8217;» в тексте источника иначе
+  // доезжает до meta/JSON-LD буквально (dot-1255).
+  return decodeEntities(String(text ?? ''))
     .replace(/<[^>]*>/g, ' ')
     .replace(/&nbsp;/gi, ' ')
     .replace(/&amp;/gi, '&')
@@ -3287,7 +3292,7 @@ async function loadPastEvents(db) {
     }
     if (rows.length < PAST_PAGE_SIZE) break;
   }
-  return all;
+  return decodeEventEntitiesAll(all);
 }
 
 /**
@@ -3421,7 +3426,7 @@ function snapshotFallbackEvents(reason) {
     `seo-prerender: БД недоступна (${logErr(reason)}) — активный набор взят из снимка: ${active.length} карточек ` +
       `(снимок от ${SNAPSHOT_DATA_ISO ?? 'дата неизвестна'}: переведено в архив ${finished.length}), английский/описания могут быть пустыми.`,
   );
-  return active;
+  return decodeEventEntitiesAll(active);
 }
 
 /**
@@ -3464,7 +3469,9 @@ async function loadActiveEvents(db) {
     }
     if (rows.length < ACTIVE_PAGE_SIZE) break;
   }
-  return all;
+  // Сущности источников («&amp;», «&#8217;») снимаем ДО экранирования: иначе
+  // страница печатает их буквально (дефект dot-1255, 04.12.2026).
+  return decodeEventEntitiesAll(all);
 }
 
 /**
