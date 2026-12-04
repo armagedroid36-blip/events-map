@@ -144,11 +144,16 @@ function coverage(cards) {
  */
 export function snapshotMeta(cards, { mode, referenceCards = [], descMax = DESCRIPTION_MAX } = {}) {
   const now = coverage(cards);
-  const ref = coverage(referenceCards);
   const refById = new Map();
   for (const item of referenceCards) {
     if (item && typeof item.id === 'string') refById.set(item.id, item);
   }
+  // Покрытие эталона считаем ТОЛЬКО по id, которые есть в снимке: доноры
+  // (план фото, кэш текстов) держат тысячи событий, которых в активном наборе
+  // нет, и их покрытие нельзя мерить как «потерю» — иначе живая сборка с
+  // 120/120 фото объявлялась degraded только потому, что в плане 1166 записей.
+  const present = new Set(cards.map((c) => c.id));
+  const ref = coverage(referenceCards.filter((c) => c && present.has(c.id)));
   const missing = [];
   for (const field of PROTECTED_FIELDS) {
     const lost = cards.filter((card) => {

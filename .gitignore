@@ -66,6 +66,10 @@ public/data/alias-urls.json
 # источник истины в репозитории — scripts/data/legacy-events.json
 public/data/legacy-events.json
 
+# локальные копии фото событий (Фаза 2, scripts/photos-local.mjs) — артефакт сборки,
+# в репозитории не нужен: CI держит их в actions/cache, карта — src/data/photo-map.json
+public/data/photos/
+
 # снапшот архива и профилей организаторов — генерируется сборкой (scripts/build-events-snapshot.mjs)
 public/data/archive.json
 public/data/orgs.json

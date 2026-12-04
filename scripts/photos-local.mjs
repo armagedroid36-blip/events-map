@@ -31,7 +31,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import process from 'node:process';
-import { isQuotaError, isQuotaText, quotaSkip } from './lib/quota.mjs';
+import { isQuotaError, isQuotaText } from './lib/quota.mjs';
 import { absolutePhotoUrl, photoKeys } from './lib/photo-path.mjs';
 
 const ROOT = process.cwd();
@@ -119,10 +119,23 @@ function loadPlan() {
   return items;
 }
 
-async function download(url) {
-  const res = await fetch(url, {
+/**
+ * Хосты, которые режут полный GET (Range отдают, а тело — висит): cyprus.bz
+ * после 402-инцидента отдавал 206 на пробу и таймаутил на полную загрузку.
+ * Такие URL тянем через wsrv.nl — тот же кэш-CDN, что сайт уже использует для
+ * Storage; проверено: 200 / 43 КБ webp за 0,5 с.
+ */
+const PROXY_HOSTS = new Set(['cyprus.bz', 'www.cyprus.bz']);
+const DOWNLOAD_TIMEOUT_MS = 25_000;
+
+function proxied(url) {
+  return `https://wsrv.nl/?url=${encodeURIComponent(url)}&w=800&output=webp&q=78`;
+}
+
+async function fetchPhoto(target) {
+  const res = await fetch(target, {
     headers: { 'User-Agent': 'events-map-photos-local/1.0' },
-    signal: AbortSignal.timeout(60_000),
+    signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
   });
   if (!res.ok) {
     const body = await res.text().catch(() => '');
@@ -131,6 +144,31 @@ async function download(url) {
     throw err;
   }
   return Buffer.from(await res.arrayBuffer());
+}
+
+async function download(url) {
+  let host = '';
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    /* не absolute URL — пробуем как есть */
+  }
+  const targets = PROXY_HOSTS.has(host) ? [proxied(url)] : [url, proxied(url)];
+  let lastErr;
+  for (const target of targets) {
+    try {
+      const buf = await fetchPhoto(target);
+      // wsrv отдаёт уже готовый webp шириной 800 — перекодировать его ffmpeg'ом
+      // незачем: на раннере это половина всего CPU сборки.
+      const ready = target !== url && buf.length > 12 && buf.toString('ascii', 0, 4) === 'RIFF';
+      return { buf, ready };
+    } catch (err) {
+      lastErr = err;
+      // 402 — закрыт Storage: проксировать бессмысленно, отдаём ошибку сразу
+      if (err.status === 402) break;
+    }
+  }
+  throw lastErr;
 }
 
 function toWebp(buf, outFile) {
@@ -170,6 +208,7 @@ function mapKeys(photo, rel) {
   for (const k of photoKeys(photo)) map[k] = rel;
 }
 
+const tasks = [];
 for (const item of plan) {
   const slug = uniqueSlug(item, used);
   const dir = path.join(OUT_ROOT, slug);
@@ -185,18 +224,51 @@ for (const item of plan) {
     console.log(`[photos] план: ${item.photo} → ${rel}`);
     continue;
   }
-  try {
-    const buf = await download(item.photo);
-    fs.mkdirSync(dir, { recursive: true });
-    toWebp(buf, outFile);
-    mapKeys(item.photo, rel);
-    done += 1;
-    if (done % 25 === 0) console.log(`[photos] ${done} готово…`);
-  } catch (err) {
-    if (isQuotaError(err) || isQuotaText(String(err.message))) quotaSkip();
-    failed += 1;
-    if (failed <= 10) console.warn(`[photos] не взято ${item.photo}: ${err.message}`);
-  }
+  tasks.push({ item, dir, outFile, rel });
+}
+
+// Скачивание параллельное: после засева плана фото (~1800 записей) на чистом
+// раннере последовательный цикл не укладывался в таймаут джоба (40 мин).
+// Пул ограничен: ffmpeg на 2-ядерном раннере при большей параллельности
+// начинает конкурировать за CPU и суммарное время только растёт.
+const CONCURRENCY = Math.max(1, Number(process.env.PHOTOS_CONCURRENCY || 6));
+if (tasks.length) {
+  let next = 0;
+  let quota = 0;
+  let stopping = false;
+  const worker = async () => {
+    while (next < tasks.length && !stopping) {
+      const t = tasks[next];
+      next += 1;
+      try {
+        const { buf, ready } = await download(t.item.photo);
+        fs.mkdirSync(t.dir, { recursive: true });
+        if (ready) fs.writeFileSync(t.outFile, buf);
+        else toWebp(buf, t.outFile);
+        mapKeys(t.item.photo, t.rel);
+        done += 1;
+        if (done % 25 === 0) console.log(`[photos] ${done} готово…`);
+      } catch (err) {
+        failed += 1;
+        if (isQuotaError(err) || isQuotaText(String(err.message))) {
+          quota += 1;
+          // Раньше первый же 402 делал quotaSkip() — то есть прогон выходил
+          // ДО записи карты, и уже скачанные фото пропадали. Теперь 402 на
+          // отдельной ссылке (план смешивает внешние хосты и Storage) просто
+          // выкидывает её; останавливаемся, только если закрыт весь бакет.
+          if (quota >= 25) {
+            stopping = true;
+            console.log('[photos] 402 на 25 фото — Storage закрыт по квоте, остаток пропускаю');
+            return;
+          }
+        } else if (failed <= 10) {
+          console.warn(`[photos] не взято ${t.item.photo}: ${err.message}`);
+        }
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, tasks.length) }, worker));
+  if (quota) console.log(`[photos] пропущено по 402: ${quota}`);
 }
 
 if (!DRY) {

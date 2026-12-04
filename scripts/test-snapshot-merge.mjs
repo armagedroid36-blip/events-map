@@ -103,3 +103,26 @@ test('title сохраняется: без него пре-рендер проп
   assert.equal(card.title, 'Оригинальный заголовок');
   assert.equal(card.title_ru, 'Перевод');
 });
+
+test('meta: доноры с чужими id не объявляют потерю полей', () => {
+  // План фото и кэш текстов держат тысячи событий, которых нет в активном
+  // наборе. Их покрытие нельзя считать «потерей»: иначе живая сборка с полным
+  // набором описаний объявлялась degraded (поймано 04.12.2026, когда план фото
+  // вырос до 1166 записей).
+  const own = normalizeFullCard({
+    id: 'evt-1',
+    title_ru: 'Событие',
+    description_ru: 'Описание события. '.repeat(20),
+    photos: ['photos/evt-1.jpg'],
+    website: 'https://example.com/evt-1',
+  });
+  const foreign = normalizeFullCard({
+    id: 'evt-other',
+    description_ru: 'Чужое описание. '.repeat(20),
+    photos: ['photos/evt-other.jpg'],
+    website: 'https://example.com/other',
+  });
+  const meta = snapshotMeta([own], { mode: 'live', referenceCards: [own, foreign] });
+  assert.equal(meta.degraded, false);
+  assert.deepEqual(meta.missing, []);
+});
