@@ -232,6 +232,20 @@ for (const item of plan) {
 // Пул ограничен: ffmpeg на 2-ядерном раннере при большей параллельности
 // начинает конкурировать за CPU и суммарное время только растёт.
 const CONCURRENCY = Math.max(1, Number(process.env.PHOTOS_CONCURRENCY || 6));
+// Без ffmpeg локальную копию JPEG/PNG не сделать. Проверяем один раз: иначе
+// раннер без ffmpeg скачивает сотни картинок впустую (04.12.2026: 726 ошибок
+// spawnSync ENOENT после полной загрузки каждой).
+const HAS_FFMPEG = (() => {
+  try {
+    execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+if (!HAS_FFMPEG) {
+  console.log('[photos] ffmpeg не найден — локальные копии не делаю (кроме готовых webp из wsrv), страницы возьмут исходные URL');
+}
 if (tasks.length) {
   let next = 0;
   let quota = 0;
@@ -241,6 +255,16 @@ if (tasks.length) {
       const t = tasks[next];
       next += 1;
       try {
+        let itemHost = '';
+        try {
+          itemHost = new URL(t.item.photo).hostname.toLowerCase();
+        } catch {
+          /* относительный путь — как есть */
+        }
+        if (!HAS_FFMPEG && !PROXY_HOSTS.has(itemHost)) {
+          failed += 1;
+          continue;
+        }
         const { buf, ready } = await download(t.item.photo);
         fs.mkdirSync(t.dir, { recursive: true });
         if (ready) fs.writeFileSync(t.outFile, buf);

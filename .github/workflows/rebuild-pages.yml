@@ -132,6 +132,21 @@ jobs:
           restore-keys: |
             photos-
 
+      # ffmpeg нужен photos-local, чтобы пережать скачанные JPEG/PNG в webp
+      # 800px: на образе ubuntu-latest его нет (04.12.2026 — 726 ошибок
+      # «spawnSync ffmpeg ENOENT» после полной загрузки картинок, локальных
+      # копий ноль). Ставим только если его правда нет: на образе, где он уже
+      # есть, шаг ничего не делает.
+      - name: ffmpeg для локальных фото
+        run: |
+          if command -v ffmpeg >/dev/null 2>&1; then
+            echo "ffmpeg уже есть: $(ffmpeg -version | head -1)"
+          else
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+            ffmpeg -version | head -1
+          fi
+
       # Ключи нужны и Vite (VITE_* вшиваются в бандл), и пре-рендеру
       # (scripts/seo-prerender.mjs читает VITE_SUPABASE_URL /
       # VITE_SUPABASE_ANON_KEY из env; без них сборка падает на exit 1).
