@@ -308,7 +308,7 @@ async function main() {
     if (!had) {
       try {
         adoptedPayload = await adoptProdSnapshot(err.message);
-        cards = adoptedPayload.cards;
+        cards = stripStubDescriptions(adoptedPayload.cards);
         writeCitySnapshots(cards, adoptedPayload.categories ?? [], adoptedPayload.generated_at);
       } catch (fallbackErr) {
         console.warn(`[snapshot] прод-снапшот не взят: ${fallbackErr.message}. Сайт пойдёт в живой RPC.`);
@@ -319,6 +319,7 @@ async function main() {
   // Сущности источников («&amp;», «&#8217;») снимаем ДО публикации снимка:
   // витрина экранирует текст сама, иначе на странице видно «&amp;» (dot-1255).
   if (Array.isArray(cards)) cards = decodeEventEntitiesAll(cards);
+  if (Array.isArray(cards)) cards = stripStubDescriptions(cards);
 
   const catFromDb = await catsPromise;
   // Категории из прод-файла нужны, когда база молчит: иначе карта потеряет
@@ -372,6 +373,14 @@ function readJsonFile(file) {
 function cardsOf(payload) {
   const list = Array.isArray(payload) ? payload : payload?.cards ?? payload?.events;
   return Array.isArray(list) ? list : null;
+}
+
+import { stripStubDescriptions as stripStubRows } from './facts-placeholder.mjs';
+
+function stripStubDescriptions(cards) {
+  const { cards: out, stripped } = stripStubRows(cards);
+  if (stripped) console.log(`[snapshot] заглушек «Venue/Адрес/Начало» в описаниях: ${stripped} → пусто`);
+  return out;
 }
 
 /** Сколько карточек несут хоть какое-то описание (для отчёта о кэше). */

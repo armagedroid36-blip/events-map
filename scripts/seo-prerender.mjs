@@ -4518,14 +4518,24 @@ function eventFactsText(ev, lang, opts = {}) {
   return text.length > FACTS_MAX_LEN ? snippet(text, FACTS_MAX_LEN - 1) : text;
 }
 
+/**
+ * Текст-заглушка «из одних фактов»: «Venue: X. Address: Y. Start: 15:00» /
+ * «Место проведения: X. Адрес: Y. Начало: 15:00» (плюс Organizer). Такой
+ * текст приходит из кэша/дампа вместо описания события и, если его печатать,
+ * meta description страницы состоит только из адреса и времени. Считаем его
+ * отсутствием описания — дальше сработает фактовое описание (eventFactsText).
+ */
+import { isFactsPlaceholder } from './facts-placeholder.mjs';
+
 /** Описание RU-страницы события: текст короче FACTS_MIN_TEXT → фактовое
  * описание (eventFactsText), иначе — прежняя формула «город, дата. текст».
  * Возвращает и фактовый текст для видимого абзаца (пусто — fallback не нужен). */
 function eventDescriptionRu(ev, text, category) {
   const city = typeof ev.city === 'string' ? ev.city.trim() : '';
   const prefix = [city, ruDate(ev.start_date)].filter(Boolean).join(', ');
-  const plain = snippet(prefix ? `${prefix}. ${text}` : text, 160);
-  if (cleanText(text).length < FACTS_MIN_TEXT || plain.length < FACTS_MIN_DESC) {
+  const own = isFactsPlaceholder(text) ? '' : text;
+  const plain = snippet(prefix ? `${prefix}. ${own}` : own, 160);
+  if (cleanText(own).length < FACTS_MIN_TEXT || plain.length < FACTS_MIN_DESC) {
     const facts = eventFactsText(ev, 'ru', { category });
     return { description: snippet(facts, FACTS_MAX_LEN), facts };
   }
@@ -4538,8 +4548,9 @@ function eventDescriptionEn(ev, text, category) {
   const prefixEn = [...enCityPrefixParts(ev.city), enDate(ev.start_date)]
     .filter(Boolean)
     .join(', ');
-  const plain = snippet(prefixEn ? `${prefixEn}. ${text}` : text, 160);
-  if (cleanText(text).length < FACTS_MIN_TEXT || plain.length < FACTS_MIN_DESC) {
+  const own = isFactsPlaceholder(text) ? '' : text;
+  const plain = snippet(prefixEn ? `${prefixEn}. ${own}` : own, 160);
+  if (cleanText(own).length < FACTS_MIN_TEXT || plain.length < FACTS_MIN_DESC) {
     const facts = eventFactsText(ev, 'en', { category });
     return { description: snippet(facts, FACTS_MAX_LEN), facts };
   }
@@ -9647,8 +9658,13 @@ async function main() {
   console.log(`SEO: article-link: переписано ссылок на события: ${articleLinkRewrites.length}`);
 }
 
-main().catch((e) => {
-  if (isQuotaError(e)) quotaSkip();
-  console.error(`seo-prerender: критическая ошибка: ${e.stack || e.message}`);
-  process.exit(1);
-});
+export { isFactsPlaceholder, eventDescriptionRu, eventDescriptionEn };
+
+// SEO_NO_RUN=1 — импорт модуля ради юнит-проверки функций без сборки страниц
+if (!process.env.SEO_NO_RUN) {
+  main().catch((e) => {
+    if (isQuotaError(e)) quotaSkip();
+    console.error(`seo-prerender: критическая ошибка: ${e.stack || e.message}`);
+    process.exit(1);
+  });
+}
