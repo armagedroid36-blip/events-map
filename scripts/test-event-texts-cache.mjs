@@ -222,3 +222,60 @@ test('refresh: пагинация REST и запись кэша (без сети
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+/* ------------------------------------------------------------------ */
+/*  extendTexts (scripts/seo-prerender.mjs): полный текст из кэша      */
+/* ------------------------------------------------------------------ */
+
+// SEO_NO_RUN=1 — импорт модуля пре-рендера ради одной функции, без сборки
+// страниц (модуль при импорте иначе зовёт main()).
+process.env.SEO_NO_RUN = '1';
+process.env.VITE_SUPABASE_URL = process.env.VITE_SUPABASE_URL || 'https://example.invalid';
+process.env.VITE_SUPABASE_ANON_KEY = process.env.VITE_SUPABASE_ANON_KEY || 'test-anon-key';
+const { extendTexts } = await import('./seo-prerender.mjs');
+
+const LONG_600 = 'Полный текст события. '.repeat(27).slice(0, 600);
+const SHORT_200 = 'Короткий текст события. '.repeat(10).slice(0, 200);
+
+test('extendTexts: кэш удлиняет описание 200 → 600', () => {
+  const cards = [{ id: 'evt-1', description_ru: SHORT_200, description_en: SHORT_200 }];
+  const stats = { changed: 0 };
+  extendTexts(cards, { 'evt-1': { d_ru: LONG_600, d_en: LONG_600 } }, stats);
+  assert.equal(cards[0].description_ru, clampText(LONG_600));
+  assert.equal(cards[0].description_en, clampText(LONG_600));
+  assert.ok(cards[0].description_ru.length > 200 && cards[0].description_ru.length <= 600);
+  assert.equal(stats.changed, 1);
+});
+
+test('extendTexts: короткий текст из кэша не укорачивает карточку', () => {
+  const cards = [{ id: 'evt-1', description_ru: LONG_600 }];
+  extendTexts(cards, { 'evt-1': { d_ru: SHORT_200 } });
+  assert.equal(cards[0].description_ru, LONG_600);
+});
+
+test('extendTexts: нет id в кэше — карточка не меняется', () => {
+  const cards = [{ id: 'evt-x', description_ru: SHORT_200 }];
+  extendTexts(cards, { 'evt-1': { d_ru: LONG_600 } });
+  assert.equal(cards[0].description_ru, SHORT_200);
+});
+
+test('extendTexts: RU-текст не попадает в description_en', () => {
+  const cards = [{ id: 'evt-1', description_ru: '', description_en: '' }];
+  extendTexts(cards, { 'evt-1': { d_ru: LONG_600 } });
+  assert.equal(cards[0].description_ru, clampText(LONG_600), 'RU-поле берёт d_ru');
+  assert.equal(cards[0].description_en, '', 'EN-поле без d_en остаётся пустым');
+});
+
+test('extendTexts: EN-поле берёт оригинал (d), если d_en нет', () => {
+  const original = 'Original source text of the event. '.repeat(20).slice(0, 600);
+  const cards = [{ id: 'evt-1', description_en: SHORT_200 }];
+  extendTexts(cards, { 'evt-1': { d: original } });
+  assert.equal(cards[0].description_en, clampText(original));
+});
+
+test('extendTexts: сущности источника снимаются, пустые поля заполняются', () => {
+  const cards = [{ id: 'evt-1', description_ru: '' }];
+  extendTexts(cards, { 'evt-1': { d_ru: 'Джаз &amp; блюз &#8212; вечер. '.repeat(15) } });
+  assert.ok(cards[0].description_ru.startsWith('Джаз & блюз — вечер.'));
+  assert.equal(cards[0].description_ru.length <= 600, true);
+});

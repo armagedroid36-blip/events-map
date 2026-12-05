@@ -1,5 +1,11 @@
 import { isQuotaError, isQuotaText, quotaSkip } from './lib/quota.mjs'; // 402 по квоте — не красный прогон
 import { decodeEntities, decodeEventEntitiesAll } from './html-entities.mjs'; // сущности источников в тексте
+import {
+  CACHE_FILE as TEXTS_CACHE_FILE,
+  clampText as clampCacheText,
+  loadCache as loadTextsCache,
+  TEXT_CACHE_MAX,
+} from './event-texts-cache.mjs'; // durable-копия текстов событий (scripts/data/event-texts.json.gz)
 // SEO-пререндер (beta 0.14): после `vite build` генерирует в dist/ физические
 // index.html для /bali, /da-nang, /nha-trang, каждого активного
 // /event/<id>/<slug>, публичных профилей /org/<id>, блога /blog и статей
@@ -3473,6 +3479,78 @@ async function loadActiveEvents(db) {
   // страница печатает их буквально (дефект dot-1255, 04.12.2026).
   return decodeEventEntitiesAll(all);
 }
+
+/**
+ * Durable-кэш текстов событий — читается ОДИН раз за сборку.
+ *
+ * Зачем: публикуемый снимок events-full.json режет описания до 200 знаков
+ * (бюджет 400 КБ gzip), а странице нужен полный текст до 600. Кэш в
+ * репозитории (scripts/data/event-texts.json.gz) хранит его целиком и не
+ * расходует бюджет статики. Нет файла или он битый — тихий пропуск: сборка
+ * работает как раньше (тексты из снимка).
+ */
+let TEXTS_CACHE_READY = false;
+let TEXTS_CACHE = {};
+
+function durableTexts() {
+  if (TEXTS_CACHE_READY) return TEXTS_CACHE;
+  TEXTS_CACHE_READY = true;
+  try {
+    const cache = loadTextsCache();
+    const size = Object.keys(cache).length;
+    if (size) {
+      const file = String(TEXTS_CACHE_FILE).split(/[\\/]/).slice(-2).join('/');
+      console.log(`  тексты: durable-кэш ${size} записей (${file})`);
+    }
+    TEXTS_CACHE = cache;
+  } catch {
+    TEXTS_CACHE = {}; // битый/нечитаемый файл — молча пропускаем
+  }
+  return TEXTS_CACHE;
+}
+
+/** Кандидат из кэша: снять сущности источника (dot-1256), схлопнуть пробелы,
+ *  усечь до 600. Пустая строка, если текста нет. */
+function cacheText(value) {
+  if (typeof value !== 'string') return '';
+  return clampCacheText(decodeEntities(value), TEXT_CACHE_MAX);
+}
+
+/**
+ * Удлинить описания активного набора текстами из durable-кэша.
+ *
+ * Правила (ТЗ 05.12.2026):
+ *  - кэш только УДЛИНЯЕТ: короткий или равный текст не подменяет имеющийся;
+ *  - RU-поле: d_ru, а если его нет — оригинал d (d_en в RU не подставляем);
+ *  - EN-поле: d_en, а если его нет — оригинал d (d_ru в EN не подставляем);
+ *  - порядок «снять сущности → экранировать при печати» сохраняется: esc()
+ *    в eventSeoHtml выполняется позже, как и раньше.
+ *
+ * stats.changed (необязательный) — сколько карточек удлинено, для лога сборки.
+ */
+export function extendTexts(cards, cache, stats = null) {
+  if (!Array.isArray(cards) || !cache) return cards;
+  for (const ev of cards) {
+    if (!ev || typeof ev.id !== 'string' || !ev.id) continue;
+    const entry = cache[ev.id];
+    if (!entry) continue;
+    let changed = false;
+    for (const [field, primary, secondary] of [
+      ['description_ru', entry.d_ru, entry.d],
+      ['description_en', entry.d_en, entry.d],
+    ]) {
+      const candidate = cacheText(primary) || cacheText(secondary);
+      if (!candidate) continue;
+      const current = typeof ev[field] === 'string' ? ev[field].trim() : '';
+      if (current && candidate.length <= current.length) continue;
+      ev[field] = candidate;
+      changed = true;
+    }
+    if (changed && stats) stats.changed += 1;
+  }
+  return cards;
+}
+
 
 /**
  * Исторические URL из списка Google Search Console (scripts/data/gsc-404-urls.txt):
@@ -7174,6 +7252,9 @@ async function main() {
   assertRestoredCellsSync();
 
   const db = createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false } });
+  // Durable-кэш текстов читаем один раз за сборку: им удлиняются описания
+  // активного набора (снимок режет их до 200 знаков ради бюджета 400 КБ).
+  const textsCache = durableTexts();
   const events = await loadActiveEvents(db);
   // Фактическое число прочитанных активных событий — в лог сборки: иначе
   // «часть страниц исчезла» замечаешь только по 404 на проде.
@@ -7216,6 +7297,18 @@ async function main() {
     }
     if (fullErr) {
       console.error(`seo-prerender: дозагрузка полных описаний: ${logErr(fullErr)}`);
+    }
+  }
+
+  // Полный текст из durable-кэша: снимок режет описания до 200 знаков (бюджет
+  // 400 КБ), а странице нужен текст до 600. Кэш только удлиняет и не подменяет
+  // локализацию; для id, которых в кэше нет, остаётся текст из снимка/базы.
+  // Применяется в ОБОИХ путях: живой RPC и аварийный снапшот (loadActiveEvents).
+  {
+    const textsStats = { changed: 0 };
+    extendTexts(events, textsCache, textsStats);
+    if (textsStats.changed) {
+      console.log(`  тексты: durable-кэш удлинил описание у ${textsStats.changed} из ${events.length} событий`);
     }
   }
 
