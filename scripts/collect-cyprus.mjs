@@ -26,6 +26,7 @@ import { buildIntervalIndex, coveredByInterval } from './interval-cover.mjs';
 import { buildVillageAggregates, coveredByVillageSeries } from './village-series.mjs';
 import { cleanCurrency } from './currency.mjs';
 import { cityQuota } from './city-quota.mjs';
+import { cleanPhotoList } from './event-photo.mjs';
 // Индекс интервалов живущих карточек: «многодневная карточка накрывает дату
 // кандидата» ⇒ кандидат — копия (класс Leptos/Lefkara, запуск 331).
 let intervalIndex = [];
@@ -811,7 +812,7 @@ async function collectVisitCyprus(seen, budget, websites = new Set()) {
       const catNames = (ev.categories || []).map((c) => decodeEntities(c.name || '').toLowerCase());
       const category = catNames.map((n) => VC_CAT[n]).find(Boolean) || 'festival';
       const cost = parseCost(ev.cost);
-      const photos = [ev.image?.url].filter(Boolean);
+      const photos = cleanPhotoList([ev.image?.url]);
       const row = await buildRow({
         title,
         description: stripHtml(ev.description),
@@ -1232,10 +1233,9 @@ async function collectCyprusBz(seen, budget, websites = new Set(), bzPages = new
       placeGeo = await bzVenueGeo(html, pageUrl);
       if (placeGeo) console.log(`  [гео площадки] ${placeGeo.lat},${placeGeo.lng}: ${title.slice(0, 40)}`);
     }
-    const photos = (Array.isArray(ev.image) ? ev.image : [ev.image])
-      .map((i) => (typeof i === 'string' ? i : i?.url))
-      .filter(Boolean)
-      .slice(0, 3);
+    const photos = cleanPhotoList(
+      (Array.isArray(ev.image) ? ev.image : [ev.image]).map((i) => (typeof i === 'string' ? i : i?.url)),
+    ).slice(0, 3);
     const row = await buildRow({
       title,
       description: stripHtml(ev.description || ''),
@@ -1324,10 +1324,9 @@ async function collectCyprusBzCities(seen, budget, bzPages = new Set()) {
       const loc = ev.location || {};
       const locality = loc.address?.addressLocality || '';
       const place = loc.name || '';
-      const photos = (Array.isArray(ev.image) ? ev.image : [ev.image])
-        .map((i) => (typeof i === 'string' ? i : i?.url))
-        .filter(Boolean)
-        .slice(0, 3);
+      const photos = cleanPhotoList(
+        (Array.isArray(ev.image) ? ev.image : [ev.image]).map((i) => (typeof i === 'string' ? i : i?.url)),
+      ).slice(0, 3);
       const priceRaw = ev.offers?.price ?? (Array.isArray(ev.offers) ? ev.offers[0]?.price : undefined);
       const priceNum = parseFloat(priceRaw);
       const description = stripHtml(ev.description || '');

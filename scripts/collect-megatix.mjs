@@ -26,6 +26,7 @@ import { cleanStartTime } from './start-time-stub.mjs';
 import { cleanEndTime } from './end-time-guard.mjs';
 import { stripInvisible, cleanCardText } from './text-safe.mjs';
 import { megatixPinForAddress } from './megatix-venue-pins.mjs';
+import { cleanPhotoList } from './event-photo.mjs';
 
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
 const SERVICE_ROLE = process.env.SUPABASE_SERVICE_ROLE;
@@ -424,7 +425,7 @@ async function main() {
       category_id: pickCategory(title),
       website: pageUrl,
       contact: null,
-      photos: photo ? [photo] : null,
+      photos: photo ? cleanPhotoList([photo]) : null,
       price: price.price,
       currency: price.currency,
       donation: false,

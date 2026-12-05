@@ -39,6 +39,15 @@ export function isPlaceholderPhoto(u) {
   return PLACEHOLDER_PHOTO_RE.test(path) || PLACEHOLDER_PHOTO_RE.test(s.split('?')[0]);
 }
 
+/** Список фото для записи в базу: только безопасные URL без заглушек источника.
+ *  Снимок витрины фильтрует заглушки сам (usablePhoto), но корень — здесь: если
+ *  сборщик кладёт og-default.png/coming_soon в photos, заглушка живёт в базе и
+ *  возвращается в каждый снимок, пока её не срежут (замер 1264: 61 карточка). */
+export function cleanPhotoList(list) {
+  const arr = Array.isArray(list) ? list : [list];
+  return arr.map((u) => safePhotoUrl(u)).filter(Boolean);
+}
+
 /** Безопасный абсолютный http(s)-URL или '' (js:, data:, кавычки, пробелы — отказ;
  *  заглушка сайта-источника — тоже отказ, это не фото события). */
 export function safePhotoUrl(u) {
