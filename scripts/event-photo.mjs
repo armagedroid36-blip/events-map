@@ -25,7 +25,7 @@ import { sizeAttrs } from './lib/image-size.mjs';
  *  фото: cyprus.bz/og-default.png весит 295 КБ и уезжал на страницу события
  *  (замер 1212: карточка 3f3976ff). Пробу «битая ссылка» это не заменяет. */
 const PLACEHOLDER_PHOTO_RE =
-  /(?:^|[\/_.-])(?:og-default|placeholder|no-image|noimage|default|dummy|blank|stub|logo|sprite)(?:[\/_.-]|$)/i;
+  /(?:^|[\s\/_.-])(?:og-default|placeholder|no-image|noimage|default|dummy|blank|stub|logo|sprite|coming[-_]?soon)(?:[\s\/_.-]|$)/i;
 
 export function isPlaceholderPhoto(u) {
   const s = String(u ?? '').trim();

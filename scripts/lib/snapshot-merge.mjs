@@ -6,6 +6,7 @@
  * могут молча обеднеть. Логика вынесена из сборщика, чтобы её покрывал юнит
  * (scripts/test-snapshot-merge.mjs), а не проверка «на глаз» по проду.
  */
+import { isPlaceholderPhoto } from '../event-photo.mjs';
 
 /** Потолок описания в снимке (ТЗ: ≤ 600 знаков). */
 export const DESCRIPTION_MAX = 600;
@@ -16,6 +17,14 @@ export const FULL_GZIP_BUDGET = 400 * 1024;
 
 /** Поля, которые запрещено терять (ТЗ «не понижать»). */
 export const PROTECTED_FIELDS = ['photos', 'description', 'website'];
+
+/** Фото карточки, пригодное к публикации: непустая строка и не заглушка
+ *  сайта-источника. Правило одно на сборщик и пререндер (event-photo.mjs):
+ *  cyprus.bz/og-default.png (52 карточки) и Rialto coming_soon (7) жили в
+ *  снимке как «фото события» и раздували метрику with_photos (замер 1264). */
+function usablePhoto(p) {
+  return hasText(p) && !isPlaceholderPhoto(p);
+}
 
 /** Текстовые поля карточки — как в RPC list_active_events и src/lib/types.ts.
  *  `title` обязателен: пре-рендер пропускает карточку без строкового title
@@ -83,8 +92,8 @@ export function normalizeFullCard(row, { descMax = DESCRIPTION_MAX } = {}) {
     if (text) card[key] = text;
   }
   const photos = Array.isArray(row.photos)
-    ? row.photos.filter((p) => hasText(p)).slice(0, 1)
-    : hasText(row.photos)
+    ? row.photos.filter(usablePhoto).slice(0, 1)
+    : hasText(row.photos) && usablePhoto(row.photos)
       ? [row.photos]
       : [];
   if (photos.length) card.photos = photos;
@@ -120,7 +129,8 @@ export function mergeNoDowngrade(card, reference, { descMax = DESCRIPTION_MAX } 
     }
   }
   if (!hasPhotos(out.photos) && hasPhotos(reference.photos)) {
-    out.photos = reference.photos.filter((p) => hasText(p)).slice(0, 1);
+    const refPhotos = reference.photos.filter(usablePhoto).slice(0, 1);
+    if (refPhotos.length) out.photos = refPhotos;
   }
   if (!hasText(out.website) && hasText(reference.website)) out.website = reference.website;
   return out;
