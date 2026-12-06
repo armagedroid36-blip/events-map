@@ -251,6 +251,23 @@ function isCountryCentroid(lat, lng, tolDeg = 0.01) {
   return Math.abs(lat - CY_COUNTRY_CENTROID.lat) <= tolDeg && Math.abs(lng - CY_COUNTRY_CENTROID.lng) <= tolDeg;
 }
 
+/**
+ * Грубый пин «уровень страны»: у обеих координат ≤1 знака после запятой.
+ *
+ * Класс 06.12.2026: у двух карточек cyprus.bz пин пришёл ровно 35,33 и 35,33.5
+ * (Woofer Weekend и «Та Пезунья Тис Парасиейкус», оба Никосия) — это не площадка,
+ * а поле острова. `isCountryCentroid` их НЕ ловит: он сверяется с одной константой
+ * (35.126413, 33.429859) допуском 0.01°, а эти точки лежат в 7–12 км от неё.
+ * Правило по точности, а не по константе: настоящие площадки приходят с 4–7
+ * знаками (VinWonders 12.2186,109.241; Печату −8.8115,115.1), ошибка в 11 км
+ * на знак у пина события невозможна. Такой пин выбрасываем и ищем место по адресу.
+ */
+function isCoarsePin(lat, lng, maxDecimals = 1) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+  const coarse = (v) => Math.abs(v * 10 ** maxDecimals - Math.round(v * 10 ** maxDecimals)) < 1e-9;
+  return coarse(lat) && coarse(lng);
+}
+
 /** Ближайший крупный город по координатам — когда площадка названа незнакомо */
 function nearestCity(lat, lng) {
   let best = null;
@@ -656,9 +673,9 @@ async function buildRow(src) {
   // Источник отдал центроид острова вместо площадки (CN при venue_city «Cyprus») —
   // такой пин выбрасываем и ищем площадку по адресу; если не нашлась, ниже сработает
   // фолбэк на центр объявленного города (класс 691–694, карточка не стоит в поле).
-  if (isCountryCentroid(lat, lng)) {
+  if (isCountryCentroid(lat, lng) || isCoarsePin(lat, lng)) {
     console.log(
-      `  [пин-страна] источник дал центроид острова ${lat.toFixed(6)},${lng.toFixed(6)} -> ищу площадку/город: ${String(src.title || '').slice(0, 40)}`,
+      `  [пин-страна] источник дал грубую точку/центроид острова ${lat.toFixed(6)},${lng.toFixed(6)} -> ищу площадку/город: ${String(src.title || '').slice(0, 40)}`,
     );
     lat = null;
     lng = null;
@@ -1397,7 +1414,7 @@ async function main() {
   );
 }
 
-export { jsonLdEvents, canonBzPage, cnCoverBySlug, cnPhotosFor, geoQueryParts, countryFieldFallback, haversineKm, isCountryCentroid, cardAddress };
+export { jsonLdEvents, canonBzPage, cnCoverBySlug, cnPhotosFor, geoQueryParts, countryFieldFallback, haversineKm, isCountryCentroid, isCoarsePin, cardAddress };
 
 // Модуль можно импортировать (скрипты проверки) — тогда сбор не запускается.
 const isDirectRun = /collect-cyprus\.mjs$/.test((process.argv[1] || '').replace(/\\/g, '/'));
