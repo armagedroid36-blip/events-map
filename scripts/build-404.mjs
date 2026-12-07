@@ -28,6 +28,14 @@ const DIST = join(ROOT, 'dist');
 let html = readFileSync(join(DIST, 'index.html'), 'utf8');
 
 // 1. Статические SEO-блоки: от первого <div id="seo-…"> до </body>
+//    Статический интро-оверлей (#seo-intro-static) лежит в <body> ПЕРЕД #root и
+//    на 404 не нужен: иначе срез «от первого seo-блока» начинался бы раньше
+//    #root и уносил его вместе с собой (падение сборки 07.12.2026).
+const introStart = html.indexOf('<div id="seo-intro-static"');
+if (introStart !== -1) {
+  const introEnd = findElementEnd(html, introStart);
+  if (introEnd !== -1) html = html.slice(0, introStart) + html.slice(introEnd);
+}
 const cut = html.indexOf('<div id="seo-');
 if (cut !== -1) {
   const bodyEnd = html.indexOf('</body>', cut);
