@@ -37,6 +37,11 @@ export const MEGATIX_VENUE_PINS = new Map([
   // 950: добраны двумя геокодированными адресами (Nominatim, село/площадка совпали с адресом источника)
   ["dragonfly village ubud dragonfly village ubud", { lat: -8.4995506, lng: 115.2584172 }],
   ["jalan katik lantang singakerta juggan sky", { lat: -8.5244078, lng: 115.248722 }],
+  // 1342: Desa Potato Head (Petitenget) — арбитр Nominatim: «Desa Potato Head, 51B, Jalan Petitenget,
+  // Kerobokan Kelod, North Kuta» → -8.6789206,115.1498690; вторая форма «Potato Head Beach Club,
+  // No. 51B, Jalan Petitenget» → -8.6794068,115.1499595 (прецедент 1178, тот же адрес у edf2d277).
+  // Без записи адрес падал на ЦЕНТР Семиньяка -8.6911,115.1605 и карточка стояла в 1.8 км от площадки.
+  ["desa potato head bali seminyak klymax", { lat: -8.6794068, lng: 115.1499595 }],
 ]);
 
 /** Нормализация адреса: регистр, пунктуация, повторы пробелов. */
