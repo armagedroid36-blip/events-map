@@ -42,6 +42,11 @@ export const MEGATIX_VENUE_PINS = new Map([
   // No. 51B, Jalan Petitenget» → -8.6794068,115.1499595 (прецедент 1178, тот же адрес у edf2d277).
   // Без записи адрес падал на ЦЕНТР Семиньяка -8.6911,115.1605 и карточка стояла в 1.8 км от площадки.
   ["desa potato head bali seminyak klymax", { lat: -8.6794068, lng: 115.1499595 }],
+  // 1346: HATCH (Улувату). Арбитр Nominatim по ИМЕНИ площадки, с двойной сверкой:
+  // «HATCH Uluwatu» → -8.814490,115.112087, display_name «hatch bar & restaurant, jalan labuan
+  // sait-pecatu, pecatu, kuta selatan, badung» — совпали и имя (hatch), и улица из адреса
+  // источника (Jl. Labuansait, Pecatu). Сдвиг от центра Печату 1.37 км.
+  ["jl labuansait no 54 pecatu kec kuta sel kabupaten badung bali 80361 uluwatu hatch", { lat: -8.81449, lng: 115.112087 }],
 ]);
 
 /** Нормализация адреса: регистр, пунктуация, повторы пробелов. */
