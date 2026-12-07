@@ -156,6 +156,10 @@ const MAX_EVENTS = Number(process.env.MAX_EVENTS || 150); // предохран�
 const DAYS_AHEAD = Number(process.env.DAYS_AHEAD || 120);  // горизонт планирования
 const DESC_LIMIT = 3000;
 const GEOCODE_PAUSE_MS = 1100; // лимит Nominatim: не чаще 1 запроса в секунду
+// Nominatim отдаёт 403-HTML на браузерный UA (проверено 07.12.2026: Chrome-UA → HTML
+// «Access blocked», идентификатор-UA → 200). Раньше геокодер Кипра молча возвращал
+// null, и все карточки без координат источника падали на центровую константу города.
+const GEO_UA = 'hermes-dot-events/1.0 (mypins.site)';
 // Бюджет времени на источник: серверы Кипра отвечают рывками, без ограничения
 // шаг может висеть часами (проверено: Cyprus.BZ отдаёт страницы по 30–60 с).
 const BUDGET = {
@@ -472,6 +476,30 @@ function geoQueryParts(src, countryWords = ['cyprus', 'кипр', 'κύπρος'
 }
 
 /**
+ * Площадка, названная в ОПИСАНИИ записи («Location: Church Square, Kantou»,
+ * «Место проведения: Церковная площадь, Канту»), когда поле `venue` пустое и
+ * адрес пришёл уровня города.
+ *
+ * Класс 07.12.2026: у Cyprus Now `venue_name`/`venue_lat` = null, `address` =
+ * «Лимасол, Кипр», а деревня и площадь названы только в тексте — пин падал на
+ * центровую константу города (4 карточки: Канту, Эпископи, Колосси ×2, пин в
+ * 8–12 км от места). Берём ровно имя места: до «Дата/Date/Время/Адрес/…» и без
+ * прозы; длинную фразу площадкой не считаем.
+ */
+function placeFromDescription(text) {
+  const s = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+  const m = /^(?:Location|Venue|Место проведения|Место|Τοποθεσία)\s*:\s*(.+)$/i.exec(s);
+  if (!m) return '';
+  let rest = m[1];
+  const cut = /[.;]?\s*(?:Дата|Date|Время|Time|Начало|Start|Адрес|Address|Организатор|Organizer|Телефон|Phone|Вход|Entry)\s*:/i.exec(rest);
+  if (cut) rest = rest.slice(0, cut.index);
+  rest = rest.replace(/[.\s]+$/, '').trim();
+  if (!rest || rest.length > 80) return '';
+  return rest;
+}
+
+/**
  * Правило «точка-страна»: пин на центр объявленного города ставим ТОЛЬКО если
  * адрес источника — заглушка (страна/«Unknown») И геокодер не нашёл названное
  * место (или названия не было вовсе).
@@ -549,7 +577,7 @@ async function geocode(query) {
     const timer = setTimeout(() => ctrl.abort(), 20000);
     const res = await fetch(
       `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(query)}`,
-      { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: ctrl.signal },
+      { headers: { 'User-Agent': GEO_UA, Accept: 'application/json', 'Accept-Language': 'en' }, signal: ctrl.signal },
     );
     clearTimeout(timer);
     if (res.ok) {
@@ -569,6 +597,27 @@ async function geocode(query) {
   }
   geoCache.set(key, out);
   return out;
+}
+
+/**
+ * Точка площадки по подсказке из описания. Nominatim часто не знает ИМЯ площади
+ * («Church Square, Kantou» → []), но знает деревню — поэтому второй запрос идёт
+ * по последнему элементу подсказки (населённый пункт). Точка принимается, только
+ * если геокодер узнал этот токен в display_name; иначе null (пин остаётся на
+ * прежнем пути, хуже не станет).
+ */
+async function geocodePlaceHint(hint, city) {
+  const tok = String(hint || '').split(',').pop().trim();
+  if (tok.length < 4) return null;
+  const queries = [
+    [hint, city, 'Cyprus'],
+    [tok, city, 'Cyprus'],
+  ];
+  for (const q of queries) {
+    const geo = await geocode(q.filter(Boolean).join(', '));
+    if (geo && String(geo.name || '').toLowerCase().includes(tok.toLowerCase())) return geo;
+  }
+  return null;
 }
 
 // ===== Канонический ключ страницы Cyprus.BZ =====
@@ -683,6 +732,27 @@ async function buildRow(src) {
   const { parts: geoParts, streetHint, junkAddress, placeToken } = geoQueryParts(src);
   let geoName = '';
   if ((lat == null || lng == null) && geoParts.length) {
+    // Площадка, названная ТОЛЬКО в описании (Cyprus Now: venue_name=null, адрес
+    // уровня города «Лимасол, Кипр», а деревня/площадь — в тексте записи).
+    // Класс 07.12.2026: 4 карточки стояли ровно на центровой константе Лимассола,
+    // хотя описание называло Канту/Эпископи/Колосси в 8–12 км. Принимаем точку
+    // подсказки только если геокодер УЗНАЛ названное место (токен в display_name),
+    // иначе пин уехал бы дальше, чем стоит сейчас.
+    const hint = !streetHint && !String(src.venue || '').trim() ? placeFromDescription(src.description) : '';
+    let hintOk = false;
+    if (hint) {
+      const geoHint = await geocodePlaceHint(hint, src.cityEn || src.city || '');
+      if (geoHint) {
+        lat = geoHint.lat;
+        lng = geoHint.lng;
+        geoName = geoHint.name || '';
+        hintOk = true;
+        console.log(
+          `  [пин по описанию] «${hint}» -> ${lat.toFixed(4)},${lng.toFixed(4)}: ${String(src.title || '').slice(0, 40)}`,
+        );
+      }
+    }
+    if (!hintOk) {
     const geo = await geocode([...geoParts, 'Cyprus'].join(', '));
     if (geo) {
       lat = geo.lat;
@@ -695,6 +765,7 @@ async function buildRow(src) {
         lng = second.lng;
         geoName = second.name || '';
       }
+    }
     }
   }
   // Город не определён, но координаты есть — берём ближайший крупный город Кипра
@@ -1414,7 +1485,7 @@ async function main() {
   );
 }
 
-export { jsonLdEvents, canonBzPage, cnCoverBySlug, cnPhotosFor, geoQueryParts, countryFieldFallback, haversineKm, isCountryCentroid, isCoarsePin, cardAddress };
+export { jsonLdEvents, canonBzPage, cnCoverBySlug, cnPhotosFor, geoQueryParts, placeFromDescription, geocodePlaceHint, countryFieldFallback, haversineKm, isCountryCentroid, isCoarsePin, cardAddress };
 
 // Модуль можно импортировать (скрипты проверки) — тогда сбор не запускается.
 const isDirectRun = /collect-cyprus\.mjs$/.test((process.argv[1] || '').replace(/\\/g, '/'));
