@@ -2300,26 +2300,30 @@ function renderPage(baseHtml, meta) {
       `    <script type="application/json" id="seo-alias-map">${jsonForScript(meta.aliasMap)}</script>`,
     );
   }
+  // Превью интро грузим с приоритетом ещё из <head>: картинка — LCP-элемент
+  // хаба, и preload стартует её раньше, чем парсер дойдёт до <body>. На быстром
+  // монтировании React иначе успевал скрыть статику до первой отрисовки, и LCP
+  // переезжал на картинку SPA (замер 07.12.2026: /da-nang/ 540 мс).
+  if (meta.introPreview && existsSync(join(ROOT, 'public', meta.introPreview))) {
+    const small = meta.introPreview.replace(/\.webp$/, '-480.webp');
+    lines.push(
+      `    <link rel="preload" as="image" href="${esc(meta.introPreview)}" imagesrcset="${esc(small)} 480w, ${esc(meta.introPreview)} 828w" imagesizes="100vw" fetchpriority="high" />`,
+    );
+  }
   out = out.replace(/<\/head>/i, `${lines.join('\n')}\n  </head>`);
   if (meta.bodySeo) {
     out = out.replace(/<div id="root"><\/div>/i, () => `<div id="root"></div>\n${meta.bodySeo}`);
   }
-  // Мобильное интро карточных страниц (только они передают meta.introPreview
-  // = URL превью карты) — вставляется ВНУТРЬ <div id="root">, в отличие от
-  // seo-блоков (они идут ПОСЛЕ #root). В статике #root пуст, а absolute
-  // inset-0 схлопнулся бы в нулевую высоту — интро оборачивается в контейнер
-  // с высотой экрана. React монтируется через createRoot().render()
-  // (src/main.tsx) и при гидрации целиком заменит содержимое #root своей
-  // разметкой — статический интро не «склеится» с React-интро, дублей
-  // h2/кнопок после гидрации не будет.
-  if (meta.introPreview) {
+  // Мобильное интро хабов (главная и города; только они передают
+  // meta.introPreview = URL превью карты). Вставляется в <body> ПЕРЕД #root —
+  // не внутрь: createRoot().render() заменяет содержимое #root целиком и
+  // стирал статику в момент монтирования, из-за чего LCP-элементом становилась
+  // картинка React-интро на ~1 136 мс (прогон 133). Теперь картинка стоит в
+  // первичном HTML, а SPA снимает оверлей своим коммитом (MobileMapIntro).
+  if (meta.introPreview && existsSync(join(ROOT, 'public', meta.introPreview))) {
     out = out.replace(
-      /<div id="root"><\/div>/i,
-      () =>
-        `<div id="root"><div style="position:relative;height:100vh;min-height:560px;overflow:hidden">\n${mapIntroSeoHtml(
-          meta.introPreview,
-          lang,
-        )}\n    </div></div>`,
+      /<body([^>]*)>/i,
+      (m, attrs) => `<body${attrs}>\n${staticIntroHtml(meta.introPreview, lang)}`,
     );
   }
   return out;
@@ -2717,6 +2721,22 @@ function homeSeoHtmlEn(evs = []) {
 // СИНХРОННО с src/i18n/ru.ts | en.ts, ключ mapIntro (title/subtitle/open/imgAlt)
 // и с src/components/MobileMapIntro.tsx (классы разметки). При правке менять
 // все три места.
+// Превью карты для статического интро: у кипрских городов своих файлов нет —
+// берём карту Кипра. Синхронно с INTRO_PREVIEW_FALLBACK (src/lib/mobileIntro.ts):
+// статика и SPA обязаны просить один файл, иначе при передаче управления
+// React картинка меняется.
+const INTRO_PREVIEW_FALLBACK = {
+  nicosia: 'cyprus',
+  limassol: 'cyprus',
+  larnaca: 'cyprus',
+  paphos: 'cyprus',
+};
+
+function introPreviewPath(cityPath) {
+  if (!cityPath) return '/images/map-preview-main.webp';
+  return `/images/map-preview-${INTRO_PREVIEW_FALLBACK[cityPath] ?? cityPath}.webp`;
+}
+
 const MAP_INTRO_TEXT = {
   ru: {
     title: 'События для туристов и экспатов',
@@ -2733,30 +2753,55 @@ const MAP_INTRO_TEXT = {
 };
 
 /**
- * Статическая разметка мобильного интро-экрана (LCP-элемент карточных
- * страниц) — 1:1 с React-компонентом src/components/MobileMapIntro.tsx:19-54
- * (className → class, fetchPriority → fetchpriority): фон-превью карты
- * (fetchpriority=high), градиент, h2-заголовок, подзаголовок и кнопка.
- * Вставляется ВНУТРЬ <div id="root"> (не рядом, как seo-блоки): краулер и
- * браузер видят интро в первичном HTML до загрузки JS — LCP случается без
- * ожидания бандла; React при монтировании целиком заменит содержимое #root
- * своей разметкой, дублей h2/кнопок после гидрации не будет. lang='en' —
- * EN-тексты (для /en/).
+ * Статический интро-экран ХАБОВ (главная и города) — LCP-элемент страницы.
+ *
+ * Почему отдельный блок, а не тот, что был в #root: createRoot().render()
+ * стирает содержимое #root целиком, поэтому статическое интро исчезало в
+ * момент монтирования React, а LCP-элементом становилась картинка React-интро,
+ * отрисованная на ~1 136 мс (прогон 133, 07.12.2026: LCP 4,1–4,7 с при
+ * TBT ≤ 260 мс). Теперь разметка лежит в <body> ПЕРЕД #root и React её не
+ * трогает: картинка с fetchpriority=high стоит в первичном HTML и красится
+ * сразу, а SPA снимает оверлей в том же коммите, где печатает своё интро.
+ *
+ * Разметка 1:1 с src/components/MobileMapIntro.tsx (className → class,
+ * fetchPriority → fetchpriority): баннер прижат к низу экрана (minHeight
+ * 15rem), превью карты — тот же srcset 480w/828w, тексты — MAP_INTRO_TEXT
+ * (синхронно с i18n ru.ts/en.ts). Поэтому переход «статика → SPA» не двигает
+ * картинку.
+ *
+ * Внутри — крошечный fail-safe скрипт: если бандл не загрузился/упал, кнопка
+ * всё равно снимает оверлей и пишет тот же localStorage-ключ, что SPA.
  */
-function mapIntroSeoHtml(previewUrl, lang = 'ru') {
+export function staticIntroHtml(previewUrl, lang = 'ru') {
   const t = MAP_INTRO_TEXT[lang === 'en' ? 'en' : 'ru'];
   // beta 1.17: на 412 px превью 780 px избыточно — srcset 480w/828w, src прежний.
   const previewSmall = previewUrl.replace(/\.webp$/, '-480.webp');
+  // Ключ обязан совпадать с MAP_INTRO_KEY (src/lib/mobileIntro.ts): по нему
+  // SPA решает, показывать ли интро после монтирования.
+  const boot = [
+    '(function(){var el=document.getElementById("seo-intro-static");if(!el)return;',
+    'var KEY="map_intro_dismissed_v1";',
+    'var mobile=false;try{mobile=window.matchMedia("(max-width: 767px)").matches;}catch(e){}',
+    'var dismissed=false;try{dismissed=localStorage.getItem(KEY)==="1";}catch(e){}',
+    'if(!mobile||dismissed){if(el.parentNode)el.parentNode.removeChild(el);return;}',
+    'var btn=el.querySelector("[data-intro-open]");if(!btn)return;',
+    'btn.addEventListener("click",function(ev){ev.preventDefault();',
+    'try{localStorage.setItem(KEY,"1");}catch(e){}',
+    'el.style.display="none";el.setAttribute("hidden","");',
+    'try{window.dispatchEvent(new CustomEvent("map-intro-open"));}catch(e){}',
+    '});})();',
+  ].join('');
   return [
-    '    <div class="absolute inset-0 z-[1180] overflow-hidden bg-[#faf7f2] transition-opacity duration-500 ease-out md:hidden opacity-100">',
-    `      <img src="${esc(previewUrl)}" srcset="${esc(previewSmall)} 480w, ${esc(previewUrl)} 828w" sizes="100vw" alt="${esc(t.imgAlt)}" fetchpriority="high" class="absolute inset-0 h-full w-full object-cover" />`,
-    '      <div class="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-black/10"></div>',
-    '      <div class="absolute inset-x-0 bottom-0 px-6" style="padding-bottom: calc(2.25rem + env(safe-area-inset-bottom, 0px))">',
-    `        <h2 class="max-w-[19rem] text-[27px] font-extrabold leading-tight tracking-tight text-white drop-shadow-md">${esc(t.title)}</h2>`,
-    `        <p class="mt-2.5 max-w-[17.5rem] text-[15px] leading-snug text-white/90 drop-shadow">${esc(t.subtitle)}</p>`,
-    `        <button type="button" class="mt-6 rounded-full bg-[#E66343] px-7 py-3.5 text-base font-semibold text-white shadow-[0_8px_24px_rgba(230,99,67,0.45)] transition hover:bg-[#d4553a] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">${esc(t.open)}</button>`,
-    '      </div>',
-    '    </div>',
+    '<div id="seo-intro-static" data-intro-static>',
+    `  <div class="intro-banner" style="min-height:15rem;padding-bottom:calc(1.25rem + env(safe-area-inset-bottom, 0px))">`,
+    `    <img data-static-intro class="seo-intro-static-bg" src="${esc(previewUrl)}" srcset="${esc(previewSmall)} 480w, ${esc(previewUrl)} 828w" sizes="100vw" alt="${esc(t.imgAlt)}" fetchpriority="high" decoding="async" />`,
+    '    <div class="intro-banner-shade"></div>',
+    `    <h2 class="max-w-[19rem] text-[23px] font-extrabold leading-tight tracking-tight text-white drop-shadow-md">${esc(t.title)}</h2>`,
+    `    <p class="mt-2 max-w-[19rem] text-[14px] leading-snug text-white/90 drop-shadow">${esc(t.subtitle)}</p>`,
+    `    <button type="button" data-intro-open class="mt-4 self-start rounded-full bg-[#E66343] px-6 py-3 text-base font-semibold text-white shadow-[0_8px_24px_rgba(230,99,67,0.45)] transition hover:bg-[#d4553a] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">${esc(t.open)}</button>`,
+    '  </div>',
+    `  <script>${boot}</script>`,
+    '</div>',
   ].join('\n');
 }
 
@@ -7860,7 +7905,7 @@ async function main() {
         : null,
       // Мобильное интро в статике: превью карты города (как в SPA
       // Home.tsx: slugify(city) — для этих городов совпадает с c.path)
-      introPreview: `/images/map-preview-${c.path}.webp`,
+      introPreview: introPreviewPath(c.path),
     });
     locs.push(url);
     hreflangPairs.set(url, enUrl);
@@ -7917,7 +7962,7 @@ async function main() {
           cityArchiveBlockHtml(c.path, 'en', archiveByCityEn.get(c.path) ?? [])
         : null,
       // Мобильное интро (EN-версия текстов по lang='en'), то же превью карты
-      introPreview: `/images/map-preview-${c.path}.webp`,
+      introPreview: introPreviewPath(c.path),
     });
     locs.push(url);
     console.log(`  /en/${c.path}/index.html (EN-событий в блоке: ${cityEvs.length})`);

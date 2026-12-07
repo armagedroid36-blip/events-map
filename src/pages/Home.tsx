@@ -27,7 +27,7 @@ import { addDaysIso, isFinishedEvent, nextOccurrenceDate } from '../lib/recurren
 import { formatDate, isArchiveIndexable, todayIso } from '../lib/dates';
 import { cityCrumbLabel, cityCrumbLabelLocative, cityPageHref, cityPath } from '../lib/address';
 import type { CityPath } from '../lib/address';
-import { MAP_INTRO_KEY, MOBILE_INTRO_QUERY, HOME_PANEL_QUERY, dropIntroSeoBlocks, hasEventFirstScreen, isMobileIntroActive, removeEventFirstScreen, setHomePanelHidden, wasCategoryPublished } from '../lib/mobileIntro';
+import { MAP_INTRO_KEY, MOBILE_INTRO_QUERY, HOME_PANEL_QUERY, dropIntroSeoBlocks, hasEventFirstScreen, hideStaticIntro, introPreviewUrl, isMobileIntroActive, removeEventFirstScreen, setHomePanelHidden, wasCategoryPublished } from '../lib/mobileIntro';
 import {
   MIN_CATEGORY_EVENTS,
   categoriesBlockTitle,
@@ -374,6 +374,24 @@ export default function Home({
     }
     window.setTimeout(() => setIntroGone(true), 550);
   }
+
+  // Кнопка СТАТИЧЕСКОГО интро (пре-рендер, #seo-intro-static) шлёт событие:
+  // бандл к моменту клика может быть ещё не смонтирован — тогда интро-скрипт
+  // уже записал localStorage, и SPA при монтировании его не покажет. Если SPA
+  // уже на экране, закрываем интро тем же dismissIntro, что и кнопка SPA.
+  useEffect(() => {
+    const onOpen = () => dismissIntro();
+    window.addEventListener('map-intro-open', onOpen);
+    return () => window.removeEventListener('map-intro-open', onOpen);
+  }, []);
+
+  // Остаток статического оверлея (нажали кнопку до монтирования бандла —
+  // скрипт только скрыл узел) прячем до первой отрисовки Home: display:none,
+  // а НЕ remove() — узел держит LCP-запись статической картинки (см.
+  // hideStaticIntro в lib/mobileIntro.ts).
+  useLayoutEffect(() => {
+    hideStaticIntro();
+  }, []);
 
   // Аккордеон: открытие панели на главной закрывает меню шестерёнки;
   // открытие меню шестерёнки закрывает панели главной
@@ -1027,10 +1045,10 @@ export default function Home({
     formOpen,
     authOpen,
   ]);
-  // Статичное превью карты под текущую страницу: своё на город, общее — на главную
-  const introPreview = city
-    ? `/images/map-preview-${slugify(city)}.webp`
-    : '/images/map-preview-main.webp';
+  // Статичное превью карты под текущую страницу: своё на город, общее — на
+  // главную. У кипрских городов своих файлов нет — introPreviewUrl отдаёт
+  // карту Кипра (иначе интро показывало битую картинку, см. lib/mobileIntro.ts).
+  const introPreview = introPreviewUrl(city ? slugify(city) : '');
   // Снимок карты для мобильного первого экрана СТРАНИЦЫ СОБЫТИЯ (карта там не
   // монтируется до нажатия кнопки). В кадре загрузки — общий снимок (город
   // события ещё неизвестен), после данных — снимок города события: 480w

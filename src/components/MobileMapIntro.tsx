@@ -11,9 +11,9 @@
 // зона) и показывается: h1 города, вводный текст, «Ближайшие события», FAQ и
 // ссылки категорий видны сразу. Баннер (превью карты + h2 + кнопка) остаётся
 // прижатым к низу и не уезжает при прокрутке: контент скроллится ПОД ним.
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { attachIntroSeoBlocks } from '../lib/mobileIntro';
+import { attachIntroSeoBlocks, hideStaticIntro } from '../lib/mobileIntro';
 
 type Props = {
   /** Путь к статичному превью карты (/images/map-preview-*.webp) */
@@ -38,6 +38,12 @@ export default function MobileMapIntro({ previewUrl, leaving, onOpen }: Props) {
   // #seo-intro-keep в #seo-intro-slot). Повторный вызов безопасен.
   useEffect(() => {
     attachIntroSeoBlocks();
+  }, []);
+  // Статический интро-оверлей пре-рендера (#seo-intro-static лежит в <body>
+  // перед #root) снимаем в ТОМ ЖЕ коммите, где печатается SPA-интро: двух
+  // баннеров в кадре не бывает, а до этого коммита статика и есть LCP.
+  useLayoutEffect(() => {
+    hideStaticIntro();
   }, []);
   return (
     <div

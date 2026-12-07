@@ -51,6 +51,44 @@
  *  сбросить показ при изменении дизайна/текстов: смена суффикса _vN) */
 export const MAP_INTRO_KEY = 'map_intro_dismissed_v1';
 
+/**
+ * Превью карты для интро-экрана. У кипрских городов своих файлов нет
+ * (map-preview-nicosia.webp и т.п. не существуют — интро показывало битую
+ * картинку, а LCP-элемента не было вовсе): им отдаём карту Кипра.
+ * Список синхронен с INTRO_PREVIEW_FALLBACK в scripts/seo-prerender.mjs —
+ * статика и SPA обязаны просить ОДИН и тот же файл, иначе при передаче
+ * управления React картинка меняется.
+ */
+const INTRO_PREVIEW_FALLBACK: Record<string, string> = {
+  nicosia: 'cyprus',
+  limassol: 'cyprus',
+  larnaca: 'cyprus',
+  paphos: 'cyprus',
+};
+
+export const INTRO_PREVIEW_MAIN = '/images/map-preview-main.webp';
+
+/** URL превью карты для города-слага ('' — главная) */
+export function introPreviewUrl(citySlug: string): string {
+  if (!citySlug) return INTRO_PREVIEW_MAIN;
+  return `/images/map-preview-${INTRO_PREVIEW_FALLBACK[citySlug] ?? citySlug}.webp`;
+}
+
+/**
+ * Снять статический интро-оверлей пре-рендера (#seo-intro-static, лежит в
+ * <body> перед #root). Узел НЕ удаляем: LCP-запись статической картинки
+ * привязана к элементу в дереве — после remove() браузер её выбрасывает, и
+ * LCP переезжает на картинку React-интро (замер 07.12.2026 на /bali/:
+ * 760 мс вместо 124 мс). Скрываем display:none — запись сохраняется, узел
+ * не перехватывает клики.
+ */
+export function hideStaticIntro(): void {
+  const el = document.getElementById('seo-intro-static');
+  if (!el) return;
+  el.style.display = 'none';
+  el.setAttribute('hidden', '');
+}
+
 /** Медиазапрос мобильного интро-экрана (Home.tsx) */
 export const MOBILE_INTRO_QUERY = '(max-width: 767px)';
 
