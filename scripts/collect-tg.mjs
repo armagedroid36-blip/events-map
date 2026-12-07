@@ -31,6 +31,8 @@ if (!SUPABASE_URL || !SERVICE_ROLE) {
 const db = createClient(SUPABASE_URL, SERVICE_ROLE, { auth: { persistSession: false } });
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36';
+// Nominatim блокирует браузерные UA (629 text/html), поэтому у геокодера свой идентифицирующий UA.
+const GEO_UA = 'hermes-dot-events/1.0 (mypins.site)';
 const MAX_EVENTS = Number(process.env.MAX_EVENTS || 300); // предохранитель: лимит за запуск (токены LLM)
 const MAX_POSTS = Number(process.env.MAX_POSTS || 200);   // максимум постов на одну страницу канала
 const MAX_PAGES_PER_CHANNEL = Number(process.env.MAX_PAGES_PER_CHANNEL || 5); // предохранитель: страниц на канал
@@ -601,7 +603,7 @@ async function nominatim(query, rejectNear) {
   try {
     const q = encodeURIComponent(query);
     const res = await fetch(`https://nominatim.openstreetmap.org/search?q=${q}&format=json&limit=1`, {
-      headers: { 'User-Agent': UA, Accept: 'application/json' },
+      headers: { 'User-Agent': GEO_UA, Accept: 'application/json', 'Accept-Language': 'en' },
     });
     if (!res.ok) return null;
     const data = await res.json();
@@ -713,7 +715,7 @@ function normalizeTg(link) {
 async function reverseGeocode(lat, lng) {
   try {
     const url = `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json&accept-language=ru`;
-    const res = await fetch(url, { headers: { 'User-Agent': UA } });
+    const res = await fetch(url, { headers: { 'User-Agent': GEO_UA, 'Accept-Language': 'ru' } });
     if (!res.ok) return null;
     const d = await res.json();
     return d.display_name || null;

@@ -26,6 +26,8 @@ if (!SUPABASE_URL || !SERVICE_ROLE) {
 const db = createClient(SUPABASE_URL, SERVICE_ROLE, { auth: { persistSession: false } });
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36';
+// Nominatim блокирует браузерные UA (629 text/html) — геокодеру свой UA.
+const GEO_UA = 'hermes-dot-events/1.0 (mypins.site)';
 const DRY_RUN = process.env.DRY_RUN === '1';
 const DEDUP_DEBUG = process.env.DEDUP_DEBUG === '1'; // лог сопоставлений с существующими карточками
 const MAX_SOURCES = Number(process.env.MAX_SOURCES || 12); // предохранитель: источников за прогон
@@ -316,7 +318,7 @@ async function nominatim(query, rejectNear) {
   try {
     const res = await fetch(
       `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&limit=1`,
-      { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(15000) },
+      { headers: { 'User-Agent': GEO_UA, Accept: 'application/json', 'Accept-Language': 'en' }, signal: AbortSignal.timeout(15000) },
     );
     if (!res.ok) return null;
     const data = await res.json();

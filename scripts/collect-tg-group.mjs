@@ -254,6 +254,8 @@ function detectLang(text) {
 
 // ===== Геокодинг (Nominatim, 1 запрос/сек, с кэшем) =====
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36';
+// Nominatim блокирует браузерные UA (629 text/html) — геокодеру свой UA.
+const GEO_UA = 'hermes-dot-events/1.0 (mypins.site)';
 const geoCache = new Map();
 let lastGeo = 0;
 
@@ -274,7 +276,7 @@ async function nominatim(query, rejectNear, must) {
   let out = null;
   try {
     const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=5&q=${encodeURIComponent(query)}`, {
-      headers: { 'User-Agent': UA, Accept: 'application/json' },
+      headers: { 'User-Agent': GEO_UA, Accept: 'application/json', 'Accept-Language': 'en' },
     });
     if (res.ok) {
       const data = await res.json();
