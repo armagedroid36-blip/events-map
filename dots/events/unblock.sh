@@ -116,6 +116,33 @@ if [ -f "$HOME/projects/events-map/dots/events/currency-901-apply.mjs" ]; then
   APPLY=1 node "$REPO_NATIVE/dots/events/currency-901-apply.mjs" || echo "currency-901: скрипт вернул ошибку, смотри вывод выше"
 fi
 
+# --- очередь 1362-1378 (дефекты, подтверждённые DRY на снимке 08.12) ---
+# 1362: фото живых bz-карточек без фото (14 из 28; заглушка og-default отклоняется скриптом)
+if [ -f "$REPO_NATIVE/scripts/dot-1362-bz-photo-backfill.mjs" ]; then
+  echo "--- фото bz-карточек (dot-1362-bz-photo-backfill.mjs)"
+  APPLY=1 node --env-file=.env "$REPO_NATIVE/scripts/dot-1362-bz-photo-backfill.mjs" || echo "фото bz: скрипт вернул ошибку, смотри вывод выше"
+fi
+# 1368: фото t.me-карточек без фото (самовосстанавливающий бэкфилл, 6 карточек)
+if [ -f "$REPO_NATIVE/scripts/tg-photo-backfill.mjs" ]; then
+  echo "--- фото TG-карточек (tg-photo-backfill.mjs)"
+  APPLY=1 node --env-file=.env "$REPO_NATIVE/scripts/tg-photo-backfill.mjs" || echo "фото TG: скрипт вернул ошибку, смотри вывод выше"
+fi
+# 1374: description_ru из EN-описания (7 карточек, переводит не скрипт — берёт готовые переводы из карты)
+if [ -f "$REPO_NATIVE/scripts/dot-1374-desc-ru-backfill.mjs" ]; then
+  echo "--- description_ru бэкфилл (dot-1374-desc-ru-backfill.mjs)"
+  APPLY=1 node --env-file=.env "$REPO_NATIVE/scripts/dot-1374-desc-ru-backfill.mjs" || echo "описания 1374: скрипт вернул ошибку, смотри вывод выше"
+fi
+# 1371: ссылка карточки на главную вместо страницы события (3 цели)
+if [ -f "$REPO_NATIVE/scripts/dot-1371-website-fix.mjs" ]; then
+  echo "--- ссылки на главную (dot-1371-website-fix.mjs)"
+  APPLY=1 node --env-file=.env "$REPO_NATIVE/scripts/dot-1371-website-fix.mjs" || echo "website 1371: скрипт вернул ошибку, смотри вывод выше"
+fi
+# 1378: пин JinCo с центроида Никосии на площадку (1 карточка)
+if [ -f "$REPO_NATIVE/scripts/dot-1378-jinco-pin-fix.mjs" ]; then
+  echo "--- пин JinCo (dot-1378-jinco-pin-fix.mjs)"
+  APPLY=1 node --env-file=.env "$REPO_NATIVE/scripts/dot-1378-jinco-pin-fix.mjs" || echo "пин JinCo: скрипт вернул ошибку, смотри вывод выше"
+fi
+
 PAT=$(printf "protocol=https\nhost=github.com\n\n" | git credential fill | grep '^password=' | cut -d= -f2-)
 api="https://api.github.com/repos/armagedroid36-blip/events-map"
 for wf in collect-events.yml rebuild-pages.yml; do
