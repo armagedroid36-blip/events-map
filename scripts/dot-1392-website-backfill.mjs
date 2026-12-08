@@ -13,9 +13,11 @@
 //       тур-запись CN (start 27.11T18:30Z, end 08.02T18:30Z) — окно тура покрывает три вечера
 //   a8458395 Rock opera «1984» — card 10.02 19:30 Pattihio ↔ CN 10.02T17:30Z (19:30) Pattihio
 //   14a0fdd9 Андрей Ланьков — card 15.02 19:00, Лимасол ↔ CN 15.02T17:00Z (19:00) Limassol
-//   bc33ceba International Christmas Music Festival (15.12 19:30 Rialto) — НЕ включён: записи в ленте
-//       CN по терминам christmas/international/rialto нет ⇒ арбитра нет, ссылку не выдумываем.
-// Все 6 уникальных страниц проверены: HTTP 200 через прокси 10809 (в т.ч. греческий и кириллический слаги).
+//   bc33ceba International Christmas Music Festival — card 15.12 19:30 Rialto Theatre, Лимасол ↔
+//       ОФИЦИАЛЬНАЯ билетная страница площадки rialto.interticket.com/program/international-christmas-music-festiva-3542:
+//       «15 December 2026 | 19:30 | Rialto Theatre, Limassol … Organised by SYNERJOY» (страница 200, 442 КБ,
+//       проверено напрямую 09.12.2026). В ленте CN записи нет; арбитр — страница самого зала.
+// Все 7 уникальных страниц проверены: HTTP 200 (6 CN через прокси 10809, Rialto — напрямую).
 //
 // Режимы: DRY (по умолчанию) / APPLY=1 / SNAPSHOT=file / CONTROL=1
 import { readFileSync } from 'node:fs';
@@ -36,6 +38,7 @@ const TARGETS = [
   { id: '35b31167-1149-428b-8062-7f2d17b2af63', next: CN + 'one-night-in-paradise-greek-comedy-theatre-tour-in-nicosia-2026-11-27', why: 'тур-запись, окно до 08.02 покрывает 08.02 20:30' },
   { id: 'a8458395-2a16-4f59-949d-c704d6502334', next: CN + 'rock-opera-1984-2027-02-10', why: 'дата+время+площадка совпали 10.02 19:30 Pattihio' },
   { id: '14a0fdd9-09f2-4592-9309-2138aa56617f', next: CN + 'андрей-ланьков-в-лимасоле-восточная-азия-после-второй-мировой-реванш-рисовых-цивилизаций-2027-02-15', why: 'дата+время совпали 15.02 19:00' },
+  { id: 'bc33ceba-3d0d-4ee8-a13b-065e2ff666c9', next: 'https://rialto.interticket.com/program/international-christmas-music-festiva-3542', why: 'страница зала: 15 December 2026 | 19:30 | Rialto Theatre, Limassol' },
 ].map((t) => ({ ...t, prefix: t.id.slice(0, 8) }));
 
 const norm = (u) => String(u || '').trim().replace(/\/+$/, '').toLowerCase();
