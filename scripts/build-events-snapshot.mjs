@@ -581,7 +581,11 @@ async function buildFullSnapshot({ dbWorked }) {
     }
   }
 
-  const { cards, descMax } = fitToBudget(sourceCards, refById);
+  const { cards: rawCards, descMax } = fitToBudget(sourceCards, refById);
+  // Сущности источников («&amp;», «&#8217;») снимаем и здесь: lite-снимок их
+  // чистит в main(), а полный собирается своим путём и до 08.12.2026 публиковал
+  // адреса/названия с сущностями → на странице события печаталось «Lady&#8217;s».
+  const cards = decodeEventEntitiesAll(rawCards);
   const meta = snapshotMeta(cards, { mode, referenceCards: [...refById.values()], descMax });
   const payload = {
     generated_at: new Date().toISOString(),
