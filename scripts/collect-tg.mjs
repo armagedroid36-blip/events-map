@@ -462,7 +462,7 @@ function parsePost(block) {
 // все — telesco). Скачиваем файл и кладём в свой публичный bucket photos.
 const TG_PHOTO_BUCKET = 'photos';
 const TG_PHOTO_MAX_BYTES = 5 * 1024 * 1024; // лимит bucket
-const TG_PHOTO_MAX_TRIES = 30;              // загрузок за прогон
+const TG_PHOTO_MAX_TRIES = Number(process.env.TG_PHOTO_MAX_TRIES || 120); // загрузок за прогон (было 30: квота съедалась первыми постами, остальные карточки оставались без фото навсегда — лечится также шагом tg-photo-backfill.mjs)
 const TG_PHOTO_EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' };
 const tgPhotoCache = new Map();
 let tgPhotoTries = 0;

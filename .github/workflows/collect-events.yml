@@ -45,6 +45,19 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE: ${{ secrets.SUPABASE_SERVICE_ROLE }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+      - name: Фото TG-карточек без фото (самовосстановление)
+        # Корень: сборщик теряет фото, если не удалась заливка копии в Storage
+        # (лимит загрузок/отказ Storage), а по `website` карточка не пересобирается.
+        # Шаг добирает фото из поста и заливает копию в свой bucket; idempotent.
+        if: always()
+        continue-on-error: true
+        run: node scripts/tg-photo-backfill.mjs
+        env:
+          APPLY: '1'
+          MAX_CARDS: '40'
+          MAX_MINUTES: '6'
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE: ${{ secrets.SUPABASE_SERVICE_ROLE }}
       - name: Дозаполнение адресов (backfill)
         # Подготовительный шаг: его сбой НЕ должен съедать слот сбора.
         # 09.11 402 на чтении базы здесь отменил Бали/Кипр/театр — за сутки не собрано ничего.
