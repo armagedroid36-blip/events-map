@@ -143,6 +143,12 @@ if [ -f "$REPO_NATIVE/scripts/dot-1378-jinco-pin-fix.mjs" ]; then
   APPLY=1 node --env-file=.env "$REPO_NATIVE/scripts/dot-1378-jinco-pin-fix.mjs" || echo "пин JinCo: скрипт вернул ошибку, смотри вывод выше"
 fi
 
+# 1392: 9 живых карточек-тупиков без website → страница записи Cyprus Now (попарно дата+площадка)
+if [ -f "$REPO_NATIVE/scripts/dot-1392-website-backfill.mjs" ]; then
+  echo "--- ссылки карточек-тупиков (dot-1392-website-backfill.mjs)"
+  APPLY=1 node --env-file=.env "$REPO_NATIVE/scripts/dot-1392-website-backfill.mjs" || echo "website 1392: скрипт вернул ошибку, смотри вывод выше"
+fi
+
 PAT=$(printf "protocol=https\nhost=github.com\n\n" | git credential fill | grep '^password=' | cut -d= -f2-)
 api="https://api.github.com/repos/armagedroid36-blip/events-map"
 for wf in collect-events.yml rebuild-pages.yml; do
