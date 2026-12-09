@@ -19,8 +19,15 @@
 //       проверено напрямую 09.12.2026). В ленте CN записи нет; арбитр — страница самого зала.
 // Все 7 уникальных страниц проверены: HTTP 200 (6 CN через прокси 10809, Rialto — напрямую).
 //
-// Режимы: DRY (по умолчанию) / APPLY=1 / SNAPSHOT=file / CONTROL=1
-import { readFileSync } from 'node:fs';
+// Режимы: DRY (по умолчанию) / APPLY=1 / SNAPSHOT=file / CONTROL=1 / QUEUE_OFF=1
+//
+// Очередь бэкфилла (dot-wrong-website-fix пишет dots/events/website-backfill-queue.json):
+// карточки без ссылки, у которых арбитра не было в момент чистки 404-страницы. Скрипт читает
+// её как ИСТОЧНИК ЦЕЛЕЙ: карточка из очереди попадает в план только если для неё есть запись
+// в файле арбитров dots/events/website-backfill-resolutions.json ({ "<id или префикс>": { next, why } }).
+// Без арбитра карточка остаётся в очереди (счётчик «ждут арбитра»), ссылка не выдумывается.
+import { readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 
 const SNAP = process.env.SNAPSHOT || '';
 const APPLY = process.env.APPLY === '1';
@@ -43,6 +50,30 @@ const TARGETS = [
 
 const norm = (u) => String(u || '').trim().replace(/\/+$/, '').toLowerCase();
 
+const QUEUE_FILE = process.env.QUEUE_FILE || path.resolve('dots/events/website-backfill-queue.json');
+const RES_FILE = process.env.RESOLUTIONS || path.resolve('dots/events/website-backfill-resolutions.json');
+const QUEUE_OFF = process.env.QUEUE_OFF === '1';
+
+function readJson(file, fallback) {
+  try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return fallback; }
+}
+
+// чистая функция: очередь карточек + карта арбитров -> цели. Без арбитра карточка не цель.
+function queueTargetsFrom(queue, resolutions) {
+  const cards = Array.isArray(queue?.cards) ? queue.cards : [];
+  const res = resolutions && typeof resolutions === 'object' ? resolutions : {};
+  const targets = [];
+  let waiting = 0;
+  for (const c of cards) {
+    if (!c || !c.id) continue;
+    if (c.status && c.status !== 'waiting') continue; // resolved/dropped не трогаем
+    const r = res[c.id] || res[String(c.id).slice(0, 8)];
+    if (!r || !r.next) { waiting++; continue; }
+    targets.push({ id: c.id, prefix: String(c.id).slice(0, 8), next: r.next, why: r.why || 'очередь бэкфилла', fromQueue: true });
+  }
+  return { targets, waiting };
+}
+
 function isLive(c) {
   if (!c) return false;
   if (c.recurrence && typeof c.recurrence === 'object' && Object.keys(c.recurrence).length) return true;
@@ -56,10 +87,26 @@ if (SNAP) {
   cards = new Map((snap.cards || snap.events || []).map((c) => [c.id, c]));
 }
 
-let targets = TARGETS;
+const queue = QUEUE_OFF ? { cards: [] } : readJson(QUEUE_FILE, { cards: [] });
+const qRes = QUEUE_OFF ? {} : readJson(RES_FILE, {});
+const qPlan = queueTargetsFrom(queue, qRes);
+const known = new Set(TARGETS.map((t) => t.id));
+let targets = TARGETS.concat(qPlan.targets.filter((t) => !known.has(t.id)));
+let queueWaiting = qPlan.waiting;
+
 if (CONTROL) {
   // контроль: та же карточка, но «пустой» website подменён непустым — цель обязана отклониться
   targets = targets.concat([{ ...TARGETS[0], prefix: 'CTL', why: 'CONTROL' }]);
+  // контроль очереди: без арбитра не цель, с арбитром — цель, resolved пропускается
+  const qc = queueTargetsFrom(
+    { cards: [
+      { id: 'aaaaaaaa-1111-0000-0000-000000000000', status: 'waiting' },
+      { id: 'bbbbbbbb-2222-0000-0000-000000000000', status: 'waiting' },
+      { id: 'cccccccc-3333-0000-0000-000000000000', status: 'resolved' },
+    ] },
+    { bbbbbbbb: { next: 'https://example.org/e', why: 'CTL' } },
+  );
+  var queueControlOk = qc.waiting === 1 && qc.targets.length === 1 && qc.targets[0].id.startsWith('bbbbbbbb');
 }
 
 const plan = [];
@@ -79,14 +126,15 @@ for (const t of targets) {
   plan.push(t);
 }
 
-console.log(`[website] целей: ${targets.length}, к правке: ${plan.length}`);
+console.log(`[website] целей: ${targets.length} (таблица ${TARGETS.length}, из очереди ${targets.length - TARGETS.length}), к правке: ${plan.length}`);
+console.log(`[website] очередь бэкфилла: карточек ${Array.isArray(queue.cards) ? queue.cards.length : 0}, с арбитром ${qPlan.targets.length}, ждут арбитра ${queueWaiting}${QUEUE_OFF ? ' (QUEUE_OFF)' : ''}`);
 console.log(`[website] отклонено: нет в снимке ${rejected.notInSnapshot}, не живая ${rejected.notLive}, website уже занят ${rejected.websiteNotEmpty}, пустой адрес ${rejected.sameUrl}`);
 for (const p of plan) console.log(`  + ${p.prefix} → ${p.next}  (${p.why})`);
 
 if (CONTROL) {
   const ctlIn = plan.some((p) => p.why === 'CONTROL');
-  const ok = !ctlIn && rejected.websiteNotEmpty > 0;
-  console.log(`[CONTROL] ${ok ? 'PASS' : 'FAIL'}: контрольная запись ${ctlIn ? 'ПРОШЛА (плохо)' : 'отклонена'}`);
+  const ok = !ctlIn && rejected.websiteNotEmpty > 0 && queueControlOk;
+  console.log(`[CONTROL] ${ok ? 'PASS' : 'FAIL'}: контрольная запись ${ctlIn ? 'ПРОШЛА (плохо)' : 'отклонена'}, очередь-логика ${queueControlOk ? 'ok' : 'СЛОМАНА'} (без арбитра не цель, с арбитром цель, resolved пропущен)`);
   process.exit(ok ? 0 : 1);
 }
 
@@ -121,6 +169,22 @@ for (const p of plan) {
   const rows = await res.json();
   if (rows.length === 1 && norm(rows[0].website) === norm(p.next)) done++;
   else { failed++; console.error(`  ! ${p.prefix} строка не вернулась (правка не применилась)`); }
+}
+// карточки из очереди, которым ссылка записана, помечаем resolved (очередь — не свалка)
+const fixedQueueIds = new Set(plan.filter((p) => p.fromQueue).map((p) => p.id));
+if (fixedQueueIds.size) {
+  const q = readJson(QUEUE_FILE, { cards: [] });
+  let marked = 0;
+  for (const c of (Array.isArray(q.cards) ? q.cards : [])) {
+    if (c && fixedQueueIds.has(c.id) && c.status !== 'resolved') {
+      c.status = 'resolved';
+      c.resolved_at = new Date().toISOString();
+      marked++;
+    }
+  }
+  q.updated_at = new Date().toISOString();
+  if (APPLY && marked) writeFileSync(QUEUE_FILE, JSON.stringify(q, null, 2) + '\n', 'utf8');
+  console.log(`[APPLY] очередь бэкфилла: закрыто ${marked} карточек из ${fixedQueueIds.size}`);
 }
 console.log(`[APPLY] записано ${done}, ошибок ${failed}, план ${plan.length}`);
 process.exit(failed ? 1 : 0);
