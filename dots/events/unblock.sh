@@ -149,6 +149,12 @@ if [ -f "$REPO_NATIVE/scripts/dot-1392-website-backfill.mjs" ]; then
   APPLY=1 node --env-file=.env "$REPO_NATIVE/scripts/dot-1392-website-backfill.mjs" || echo "website 1392: скрипт вернул ошибку, смотри вывод выше"
 fi
 
+# 1402: живая карточка на СНЯТУЮ страницу источника (megatix 404 → канонический слаг)
+if [ -f "$REPO_NATIVE/scripts/dot-1402-megatix-dead-url-fix.mjs" ]; then
+  echo "--- мёртвая ссылка megatix (dot-1402-megatix-dead-url-fix.mjs)"
+  APPLY=1 node --env-file=.env "$REPO_NATIVE/scripts/dot-1402-megatix-dead-url-fix.mjs" || echo "dead-url 1402: скрипт вернул ошибку, смотри вывод выше"
+fi
+
 PAT=$(printf "protocol=https\nhost=github.com\n\n" | git credential fill | grep '^password=' | cut -d= -f2-)
 api="https://api.github.com/repos/armagedroid36-blip/events-map"
 for wf in collect-events.yml rebuild-pages.yml; do
