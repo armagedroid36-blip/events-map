@@ -136,8 +136,27 @@ for cid, u in recovered[:10]:
     print("   OK-BY-CURL", cid, u[:110], flush=True)
 for cid, st, ti, u in direct_only:
     print("DIRECT-ONLY", cid, st, ti, u, flush=True)
-byhost = collections.Counter(urllib.parse.urlparse(b[5]).netloc for b in bad)
+# анти-бот хосты (t.me режется по IP+SNI, facebook/instagram бьют автоматику скопом)
+# отделяем от реально мёртвых страниц, иначе класс раздувается (скилл, питфол 23.10.2026)
+try:
+    import importlib.util as _ilu
+    _spec = _ilu.spec_from_file_location(
+        "lsc", os.path.join(os.path.dirname(os.path.abspath(__file__)), "link-status-classify.py"))
+    _lsc = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(_lsc)
+    _dead, _anti = _lsc.split_bad([(b[5], b[2] or b[3]) for b in bad])
+    _anti_urls = {u for u, _ in _anti}
+except Exception as _e:  # классификатор не должен ломать сам чекер
+    print("classify: недоступен (%s)" % type(_e).__name__, flush=True)
+    _anti_urls = set()
+real_bad = [b for b in bad if b[5] not in _anti_urls]
+print("ИТОГ: non-200 %d | анти-бот %d | реально мёртвых %d"
+      % (len(bad), len(bad) - len(real_bad), len(real_bad)), flush=True)
+byhost = collections.Counter(urllib.parse.urlparse(b[5]).netloc for b in real_bad)
 for h, c in byhost.most_common(20):
     print("  ", c, h, flush=True)
-for b in bad[:60]:
+for b in real_bad[:60]:
     print("   BAD", b[0], b[1], b[2] or b[3], "|", b[4], "|", b[5][:130], flush=True)
+for b in bad:
+    if b[5] in _anti_urls:
+        print("   ANTIBOT", b[0], b[1], b[2] or b[3], "|", b[5][:110], flush=True)
