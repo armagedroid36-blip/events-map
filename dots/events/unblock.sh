@@ -155,6 +155,18 @@ if [ -f "$REPO_NATIVE/scripts/dot-1402-megatix-dead-url-fix.mjs" ]; then
   APPLY=1 node --env-file=.env "$REPO_NATIVE/scripts/dot-1402-megatix-dead-url-fix.mjs" || echo "dead-url 1402: скрипт вернул ошибку, смотри вывод выше"
 fi
 
+# 1336: пин на центровой константе Лимассола, а площадка — в деревне из описания (4 карточки, 8–12 км)
+if [ -f "$REPO_NATIVE/scripts/dot-1336-fix-village-pins.mjs" ]; then
+  echo "--- пины деревень из описания (dot-1336-fix-village-pins.mjs)"
+  APPLY=1 node --env-file=.env "$REPO_NATIVE/scripts/dot-1336-fix-village-pins.mjs" || echo "деревни 1336: скрипт вернул ошибку, смотри вывод выше"
+fi
+
+# 1342: пин карточки Megatix на центре Семиньяка, адрес называет Desa Potato Head (1 карточка, 1.6 км)
+if [ -f "$REPO_NATIVE/scripts/dot-1342-megatix-potato-pin-fix.mjs" ]; then
+  echo "--- пин Potato Head (dot-1342-megatix-potato-pin-fix.mjs)"
+  APPLY=1 node --env-file=.env "$REPO_NATIVE/scripts/dot-1342-megatix-potato-pin-fix.mjs" || echo "пин 1342: скрипт вернул ошибку, смотри вывод выше"
+fi
+
 PAT=$(printf "protocol=https\nhost=github.com\n\n" | git credential fill | grep '^password=' | cut -d= -f2-)
 api="https://api.github.com/repos/armagedroid36-blip/events-map"
 for wf in collect-events.yml rebuild-pages.yml; do
