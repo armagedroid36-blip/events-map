@@ -1086,10 +1086,13 @@ function logErr(err) {
 
 // --- Картинки событий: только ЖИВЫЕ URL в og:image и JSON-LD image ---
 
-// Параллельность проб доступности фотографий (см. resolveEventImages)
-const IMAGE_PROBE_CONCURRENCY = 8;
+// Параллельность проб доступности фотографий (см. resolveEventImages).
+// env-переопределение — для локальной сборки в сети с блокировками: у
+// заблокированных хостов проба висит до таймаута, и 4 700 URL при 8 потоках
+// идут часами. По умолчанию поведение прежнее (8 / 6000 мс).
+const IMAGE_PROBE_CONCURRENCY = Number(process.env.IMAGE_PROBE_CONCURRENCY || 8);
 // Таймаут одной пробы, мс (дольше — картинка считается зависшей/мёртвой)
-const IMAGE_PROBE_TIMEOUT_MS = 6000;
+const IMAGE_PROBE_TIMEOUT_MS = Number(process.env.IMAGE_PROBE_TIMEOUT_MS || 6000);
 // Сколько первых байт картинки читать ради width/height (заголовок JPEG/PNG/
 // WebP/GIF целиком лежит в начале файла; CLS — см. lib/image-size.mjs).
 const IMAGE_HEAD_BYTES = 32768;
@@ -7465,8 +7468,39 @@ async function main() {
   const testPageOnlyIds = new Set(skippedTest.map((s) => String(s.ev.id).toLowerCase()));
   console.log(
     `  снято санитарией всего ${pageOnlyCandidates.length} записей; из них URL в списке GSC — ${pageOnlyPast.length}` +
-      ' (страницы будут 200 впервые/снова; копии дедупа в окне — в sitemap, тестовые — noindex)',
+      ' (страницы будут 200 впервые/снова; тестовые — noindex)',
   );
+  // --- Клоны дедупа: обычную архивную страницу НЕ рендерим ---------------
+  // До 10.12.2026 страница клона шла тем же архивным циклом: self-canonical,
+  // hreflang-пара и (в окне индексируемости) место в sitemap — отсюда 56 групп
+  // одинаковых <title> в индексе (115 URL). Адрес клона обязан канонизироваться
+  // на keeper'а, поэтому страницу пишет путь алиасов (src: 'dedupe' ниже): мета
+  // keeper'а + #seo-alias-map. Skip возможен только если у keeper'а есть
+  // ОБЫЧНАЯ страница этой сборки — иначе canonical вёл бы в несуществующий URL,
+  // и поведение остаётся прежним (self-canonical).
+  const keeperPageIds = new Set(
+    [...events, ...allPast].map((e) => String(e.id).toLowerCase()),
+  );
+  const dedupeCloneRows = [];
+  for (const [cloneId, info] of dupDropped) {
+    const cloneLower = String(cloneId).toLowerCase();
+    if (!pageOnlyIds.has(cloneLower)) continue;
+    const keptLower = String(info.keptId).toLowerCase();
+    if (!keeperPageIds.has(keptLower)) continue;
+    dedupeCloneRows.push({ cloneId: cloneLower, keptId: keptLower });
+  }
+  const clonePageSkipIds = new Set(dedupeCloneRows.map((r) => r.cloneId));
+  if (dedupeCloneRows.length) {
+    console.log(
+      `  клонов дедупа переведено на canonical keeper'а (через страницу-алиас): ${dedupeCloneRows.length}`,
+    );
+    for (const r of dedupeCloneRows.slice(0, 20)) {
+      console.log(`    клон ${r.cloneId} ← ${r.keptId}`);
+    }
+    if (dedupeCloneRows.length > 20) {
+      console.log(`    … ещё клонов: ${dedupeCloneRows.length - 20}`);
+    }
+  }
   // Страницы «ради старого URL» (pageOnly) из консолидации архивных дублей
   // ИСКЛЮЧЕНЫ: их keeper уже определён дедупом (dupKeptByClone), и второй
   // матчер-кластер мог выбрать keeper'ом саму копию — тогда canonical ходил по
@@ -7732,6 +7766,11 @@ async function main() {
 
   const baseHtml = readFileSync(join(DIST, 'index.html'), 'utf8');
   const locs = [`${SITE_URL}/`];
+  // Заголовки страниц, попавших в sitemap: после сборки печатаем группы
+  // одинакового <title> в одном языке у РАЗНЫХ self-canonical событий — это
+  // near-dup, который дедуп по ключу не поймал (отдельный класс, не дельта
+  // задачи про клонов; список нужен, чтобы дефект был виден в build.log).
+  const sitemapTitleRows = [];
 
   // Категории из БД (тот же anon-ключ) и ячейки «город × категория» (Фаза 4):
   // нужны и для посадочных страниц, и для блока «Категории в городе» на
@@ -8686,6 +8725,7 @@ async function main() {
     writePage(activeBaseHtml, path, metaRu);
     activePathMeta.set(path, metaRu);
     locs.push(url);
+    sitemapTitleRows.push({ lang: 'ru', id: ev.id, title, key: dupKey(ev, 'ru'), path });
     // lastmod активного события = updated_at (см. activeLastmod), не дата сборки
     lastmods.set(url, activeLastmod(ev));
     pageEvents.push(path);
@@ -8729,6 +8769,7 @@ async function main() {
       writePage(activeBaseHtml, enPath, metaEn);
       activePathMeta.set(enPath, metaEn);
       locs.push(enUrl);
+      sitemapTitleRows.push({ lang: 'en', id: ev.id, title: titleEn, key: dupKey(ev, 'en'), path: enPath });
       lastmods.set(enUrl, activeLastmod(ev));
       hreflangPairs.set(url, enUrl);
       pageEnEvents += 1;
@@ -8777,8 +8818,17 @@ async function main() {
   let pastEnPages = 0;
   let pastInSitemap = 0;
   let consolidatedOutOfSitemap = 0;
+  let dedupeClonePageSkips = 0;
   for (const ev of allPastPages) {
     if (!ev || typeof ev.id !== 'string' || typeof ev.title !== 'string') continue;
+    const evIdLower = String(ev.id).toLowerCase();
+    // Клон дедупа: страницу копии не пишем вовсе — её адрес получит
+    // страница-алиас с метой keeper'а (источник 'dedupe' ниже). Иначе адрес
+    // клона уходил бы в sitemap с self-canonical и тем же <title>, что у keeper'а.
+    if (clonePageSkipIds.has(evIdLower)) {
+      dedupeClonePageSkips += eventHasEn(ev) ? 2 : 1;
+      continue;
+    }
     const hasEn = eventHasEn(ev);
     const path = `event/${ev.id}/${eventSlug(ev, 'ru')}`;
     const url = `${SITE_URL}/${path}/`;
@@ -8786,7 +8836,6 @@ async function main() {
     const enUrl = `${SITE_URL}/${enPath}/`;
     const evImage = eventImage(ev, imageMap);
     const chronoOneRu = chronoForEvent(chronoRu, ev, 'ru');
-    const evIdLower = String(ev.id).toLowerCase();
     const duplicateKeeper = keeperByLoserId.get(evIdLower) || null;
     // Счётчик входящих ссылок ведём только по страницам, которые стоят в
     // видимых блоках: у «страниц ради URL из индекса» и у консолидированных
@@ -8838,6 +8887,7 @@ async function main() {
       locs.push(url);
       writtenPageUrls.add(url);
       pastInSitemap += 1;
+      sitemapTitleRows.push({ lang: 'ru', id: ev.id, title: metaRu.title, key: dupKey(ev, 'ru'), path });
     }
     pastRuPages += 1;
     if (hasEn) {
@@ -8866,6 +8916,7 @@ async function main() {
         locs.push(enUrl);
         writtenPageUrls.add(enUrl);
         hreflangPairs.set(url, enUrl);
+        sitemapTitleRows.push({ lang: 'en', id: ev.id, title: metaEn.title, key: dupKey(ev, 'en'), path: enPath });
       }
       pastEnPages += 1;
     }
@@ -8875,8 +8926,34 @@ async function main() {
   mark('запись архивных страниц на диск');
   pastPagesBuffer.length = 0; // буфер переиспользуется под страницы-алиасы
   console.log(
-    `  прошедших событий: страниц RU ${pastRuPages}, EN ${pastEnPages} (в sitemap ${pastInSitemap} пар), страниц всего: ${locs.length}`,
+    `  прошедших событий: страниц RU ${pastRuPages}, EN ${pastEnPages} (в sitemap ${pastInSitemap} пар), страниц всего: ${locs.length}` +
+      (dedupeClonePageSkips
+        ? `; клонов дедупа не рендерим (их пишет путь алиасов): ${dedupeClonePageSkips} стр.`
+        : ''),
   );
+  // Остаточный класс: одинаковый <title> в sitemap у РАЗНЫХ событий, которые
+  // дедуп по ключу (title+дата+город) не объединил — обычно обрезанный шаблон
+  // названия у разных событий. Печатаем id и ключ: это отдельная задача, но
+  // дефект обязан быть виден в build.log, а не только в выдаче Google.
+  {
+    const byTitle = new Map();
+    for (const row of sitemapTitleRows) {
+      const k = `${row.lang}|${row.title}`;
+      if (!byTitle.has(k)) byTitle.set(k, []);
+      byTitle.get(k).push(row);
+    }
+    const sameTitle = [...byTitle.entries()].filter(([, rows]) => rows.length > 1);
+    const sameTitleUrls = sameTitle.reduce((n, [, rows]) => n + rows.length, 0);
+    console.log(
+      `  одинаковый <title> в sitemap у разных self-canonical событий (дедуп не поймал): ${sameTitle.length} групп / ${sameTitleUrls} URL`,
+    );
+    for (const [key, rows] of sameTitle.slice(0, 20)) {
+      console.log(
+        `    ${key.slice(0, 110)} → ${rows.map((r) => `${r.lang}:${r.id} (${r.key})`).join(', ')}`,
+      );
+    }
+    if (sameTitle.length > 20) console.log(`    … ещё групп: ${sameTitle.length - 20}`);
+  }
   // Дефект должен быть виден в логе сборки, а не только на проде: сумма,
   // разбивка keeper'ов и первые 50 кластеров с id.
   console.log(
@@ -8952,7 +9029,28 @@ async function main() {
   // Счётчики по источникам уходят в лог сборки, чтобы дифф был виден.
   const registryEntries = loadAliasRegistry();
   const registryPaths = registryEntries.map((e) => e.path);
+  // Собственные адреса клонов дедупа (RU и EN): обычной страницы клона в этой
+  // сборке нет (см. clonePageSkipIds), поэтому адрес не попадает в
+  // writtenPageUrls и guard isWrittenUrl алиас не отбросит. Источник идёт
+  // ПЕРВЫМ: иначе адрес, известный из прошлого sitemap, получил бы метку 'prev',
+  // и счётчик клонов в логе показывал бы меньше, чем их есть.
+  const dedupeAliasSources = [];
+  for (const { cloneId } of dedupeCloneRows) {
+    const cloneEv = byIdAnyCase.get(cloneId);
+    if (!cloneEv) continue;
+    dedupeAliasSources.push({
+      url: `${SITE_URL}/event/${cloneEv.id}/${eventSlug(cloneEv, 'ru')}/`,
+      src: 'dedupe',
+    });
+    if (eventHasEn(cloneEv)) {
+      dedupeAliasSources.push({
+        url: `${SITE_URL}/en/event/${cloneEv.id}/${eventSlug(cloneEv, 'en')}/`,
+        src: 'dedupe',
+      });
+    }
+  }
   const aliasSources = [
+    ...dedupeAliasSources,
     ...loadGscEventUrls().map((url) => ({ url, src: 'gsc' })),
     ...loadLegacySlugUrls().map((url) => ({ url, src: 'legacy' })),
     ...loadPrevSitemapUrls(
@@ -8961,7 +9059,7 @@ async function main() {
     ).map((url) => ({ url, src: 'prev' })),
     ...registryEntries.map(({ path }) => ({ url: `${SITE_URL}/${path}/`, src: 'registry' })),
   ];
-  const aliasBySrc = { gsc: 0, legacy: 0, prev: 0, registry: 0 };
+  const aliasBySrc = { dedupe: 0, gsc: 0, legacy: 0, prev: 0, registry: 0 };
   // Отказы по путям реестра — в лог (путь, причина): реестр это внешний вход
   // (файл с прода), и молча отброшенная запись уменьшает набор алиасов.
   // Печатаю первые 20 отказов каждой причины, дальше — только итог.
@@ -9205,9 +9303,19 @@ async function main() {
         continue;
       }
       canonicalEv = keptEv;
+      // Keeper дедупа сам может быть лузером консолидации архивных дублей
+      // (второй матчер): тогда его страница уже канонизирована на финального
+      // keeper'а, а hreflang у неё пуст. Ведём клона сразу на финального —
+      // иначе на странице клона canonical, og:url и hreflang противоречат
+      // друг другу (canonical один, og:url другой, hreflang нет).
+      const finalKeeper = keeperByLoserId.get(String(canonicalEv.id).toLowerCase());
+      if (finalKeeper) canonicalEv = finalKeeper;
     }
-    const curSlug = eventSlug(canonicalEv, en ? 'en' : 'ru');
-    const curPath = `${en ? 'en/' : ''}event/${canonicalEv.id}/${curSlug}`;
+    // Для клона дедупа EN-адрес без EN-версии у keeper'а ведём на его RU-адрес
+    // (как keeperCanonical): EN-страницы keeper'а в сборке нет вовсе.
+    const useEn = en && (aliasSrc !== 'dedupe' || eventHasEn(canonicalEv));
+    const curSlug = eventSlug(canonicalEv, useEn ? 'en' : 'ru');
+    const curPath = `${useEn ? 'en/' : ''}event/${canonicalEv.id}/${curSlug}`;
     const aliasPath = `${en ? 'en/' : ''}event/${ev.id}/${m[3]}`;
     if (aliasPath === curPath) {
       aliasReject(aliasSrc, raw, 'хвост совпадает с каноническим URL — алиас не нужен');
@@ -9248,7 +9356,7 @@ async function main() {
   }
   if (pastPagesBuffer.length) await writePagesParallel(pastPagesBuffer);
   console.log(
-    `  страниц-алиасов исторических URL: ${aliasPages} (GSC ${aliasBySrc.gsc}, legacy-слаг ${aliasBySrc.legacy}, sitemap прошлой сборки ${aliasBySrc.prev}, реестр ${aliasBySrc.registry})`,
+    `  страниц-алиасов исторических URL: ${aliasPages} (клоны дедупа ${aliasBySrc.dedupe}, GSC ${aliasBySrc.gsc}, legacy-слаг ${aliasBySrc.legacy}, sitemap прошлой сборки ${aliasBySrc.prev}, реестр ${aliasBySrc.registry})`,
   );
   console.log(
     `  страниц-алиасов «город × категория» (гейт не пройден): ${aliasCategoryPages} `
