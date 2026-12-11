@@ -167,6 +167,13 @@ if [ -f "$REPO_NATIVE/scripts/dot-1342-megatix-potato-pin-fix.mjs" ]; then
   APPLY=1 node --env-file=.env "$REPO_NATIVE/scripts/dot-1342-megatix-potato-pin-fix.mjs" || echo "пин 1342: скрипт вернул ошибку, смотри вывод выше"
 fi
 
+# 1412: регулярка-призрак — серия закончилась (end_date в прошлом, даты источника прошли),
+#        а фронт по seriesHorizon() держит её «предстоящей» до +90 дней (2 карточки)
+if [ -f "$REPO_NATIVE/scripts/dot-1412-ghost-recurrence-archive.mjs" ]; then
+  echo "--- регулярки-призраки (dot-1412-ghost-recurrence-archive.mjs)"
+  SNAPSHOT="$LOCALAPPDATA/Temp/dot1412-full.json" APPLY=1 node --env-file=.env "$REPO_NATIVE/scripts/dot-1412-ghost-recurrence-archive.mjs" || echo "призраки 1412: скрипт вернул ошибку, смотри вывод выше"
+fi
+
 PAT=$(printf "protocol=https\nhost=github.com\n\n" | git credential fill | grep '^password=' | cut -d= -f2-)
 api="https://api.github.com/repos/armagedroid36-blip/events-map"
 for wf in collect-events.yml rebuild-pages.yml; do
