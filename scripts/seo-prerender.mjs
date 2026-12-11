@@ -109,6 +109,13 @@ if (!SUPABASE_URL || !ANON_KEY) {
 // без перевода, одни цифры) → `event-<первые 8 символов id>`.
 import { eventHasEn, eventPageHref, eventSlug } from '../src/lib/slug.ts';
 import * as liveDupe from './live-dupe-key.mjs';
+import {
+  eventTitleCore,
+  dedupeTitleKey,
+  resolveTitleCity,
+  assignUniqueTitles,
+  venueShort,
+} from '../src/lib/titleCore.mjs';
 import { sourceLinkHtml } from './source-link.mjs';
 import { eventPhotoHtml, setPhotoSize, photoSizeCount, isPlaceholderPhoto } from './event-photo.mjs';
 import { imageSizeFromBytes } from './lib/image-size.mjs';
@@ -1544,12 +1551,12 @@ function orgSeoDescription(name, bio, lang = 'ru') {
 const EVENT_TITLE_MAX = 65;
 const EVENT_TITLE_MIN_NAME = 20;
 
-function eventTitle(name, date, city, lang = 'ru') {
-  const tail = [date, city].filter(Boolean).join(' · ');
+function eventTitle(name, date, city, lang = 'ru', cityShort = '') {
+  // Формула — в общем модуле (src/lib/titleCore.mjs): тот же расчёт делает SPA,
+  // иначе head статики и DOM после гидратации расходятся. Здесь только чистка
+  // исходного названия (сущности/теги) — она у статики и SPA своя.
   const cleanName = cleanText(name) || (lang === 'en' ? 'Event' : 'Событие');
-  if (!tail) return snippet(cleanName, EVENT_TITLE_MAX);
-  const budget = Math.max(EVENT_TITLE_MIN_NAME, EVENT_TITLE_MAX - tail.length - 4);
-  return `${snippet(cleanName, budget)} — ${tail}`;
+  return eventTitleCore(cleanName, date, city, lang, cityShort);
 }
 
 /**
@@ -2301,6 +2308,14 @@ function renderPage(baseHtml, meta) {
   if (meta.aliasMap) {
     lines.push(
       `    <script type="application/json" id="seo-alias-map">${jsonForScript(meta.aliasMap)}</script>`,
+    );
+  }
+  // Финальный title страницы, пересобранный из-за коллизии (суффикс-различитель):
+  // SPA читает эту карту при гидратации и ставит ровно тот же текст, иначе
+  // базовый (обрезанный) заголовок из общего правила перетёр бы статику.
+  if (meta.titleOverride) {
+    lines.push(
+      `    <script type="application/json" id="seo-title-override">${jsonForScript(meta.titleOverride)}</script>`,
     );
   }
   // Превью интро грузим с приоритетом ещё из <head>: картинка — LCP-элемент
@@ -3916,7 +3931,10 @@ function testEventReason(ev) {
  */
 function dupKey(ev, lang) {
   const name = lang === 'en' ? ev.title_en || ev.title : ev.title_ru || ev.title || ev.title_en;
-  return `${normTitleKey(name)}|${(ev.start_date || '').slice(0, 10)}|${normTitleKey(ev.city)}`;
+  // Ключ нечувствителен к пунктуации и регистру: «Exhibit - A» == «Exhibit A»,
+  // «Road Race & Fun Run» == «Road Race and Fun Run». Отображение названий не
+  // меняется — меняется только признак «это копия одного события».
+  return `${dedupeTitleKey(name)}|${(ev.start_date || '').slice(0, 10)}|${dedupeTitleKey(ev.city)}`;
 }
 
 /** Свежесть записи для выбора «главной» копии: updated_at, затем created_at */
@@ -3965,6 +3983,69 @@ function dedupeCopies(rows) {
   }
   for (const ids of byKey.values()) {
     for (let i = 1; i < ids.length; i += 1) union(ids[0], ids[i]);
+  }
+
+  // Второй проход — «подзаголовок после разделителя». Одна и та же площадка,
+  // то же известное время, а название одной карточки = название другой плюс
+  // уточнение после «:» / « — »:
+  //   «Exhibit - A» ↔ «Exhibit-A: Contemporary Dance Performance in Paphos».
+  // Ключ с пунктуацией такие пары уже не разводит, но подзаголовок меняет весь
+  // ключ. Условия жёсткие (день+город+время+место и вложение названий на
+  // границе слова), поэтому это не «склейка по похожести».
+  const titleOf = (ev, lang) =>
+    lang === 'en' ? ev.title_en || ev.title : ev.title_ru || ev.title || ev.title_en;
+  const byDayCity = new Map();
+  for (const ev of rows) {
+    if (!ev || typeof ev.id !== 'string') continue;
+    const k = `${(ev.start_date || '').slice(0, 10)}|${dedupeTitleKey(ev.city)}`;
+    if (!byDayCity.has(k)) byDayCity.set(k, []);
+    byDayCity.get(k).push(ev);
+  }
+  const SUBTITLE_SEP = /[:：]|\s[–—-]\s/;
+  // «Пустое» короткое название — это бренд площадки, а не событие: «Pangolin
+  // Kids Club» при адресе «…, Pangolin Kids Club» не должен склеиваться с
+  // абонементами и мастер-классами этой площадки. Если половина и больше слов
+  // короткого названия есть в адресе — пара не сливается (кандидат уйдёт в
+  // dry-run отчёт, решение за владельцем).
+  const wordsOf = (s) => dedupeTitleKey(s).split(' ').filter((w) => w.length > 1);
+  const isPlaceStub = (ev, name) => {
+    const w = wordsOf(name);
+    if (!w.length) return true;
+    const aw = new Set(wordsOf(ev.address || ''));
+    return w.filter((x) => aw.has(x)).length * 2 >= w.length;
+  };
+  let subtitleUnions = 0;
+  for (const group of byDayCity.values()) {
+    if (group.length < 2) continue;
+    for (let i = 0; i < group.length; i += 1) {
+      for (let j = i + 1; j < group.length; j += 1) {
+        const a = group[i];
+        const b = group[j];
+        const ta = String(a.start_time || '').slice(0, 5);
+        const tb = String(b.start_time || '').slice(0, 5);
+        if (liveDupe.isUnknownTime(ta) || liveDupe.isUnknownTime(tb) || ta !== tb) continue;
+        if (!liveDupe.samePlace(a, b)) continue;
+        let hit = false;
+        for (const lang of ['ru', 'en']) {
+          const ka = dedupeTitleKey(titleOf(a, lang));
+          const kb = dedupeTitleKey(titleOf(b, lang));
+          if (!ka || !kb || ka === kb) continue;
+          const [shortKey, longKey, shortEv, longEv] =
+            ka.length < kb.length ? [ka, kb, a, b] : [kb, ka, b, a];
+          if (!longKey.startsWith(`${shortKey} `)) continue;
+          if (!SUBTITLE_SEP.test(`${titleOf(shortEv, lang)} ${titleOf(longEv, lang)}`)) continue;
+          if (isPlaceStub(shortEv, titleOf(shortEv, lang))) continue;
+          union(a.id, b.id);
+          subtitleUnions += 1;
+          hit = true;
+          break;
+        }
+        if (hit) continue;
+      }
+    }
+  }
+  if (subtitleUnions) {
+    console.log(`  дедуп: склеено пар «название + подзаголовок» при том же месте и времени: ${subtitleUnions}`);
   }
 
   const byRoot = new Map();
@@ -4921,7 +5002,11 @@ function eventPageMetaFor(ev, lang, opts) {
   // греческих афиш Кипра в <title> и описании стоял греческий текст.
   const nameRu = ev.title_ru || (ev.source_lang === 'en' ? ev.title : ev.title_en) || ev.title;
   const cityRu = typeof ev.city === 'string' ? ev.city.trim() : '';
-  const title = eventTitle(nameRu, ruDate(archiveDateIso(ev)), cityRu, 'ru') || 'Событие';
+  // Короткая подпись города — только когда на название остаётся меньше 40
+  // знаков (см. eventTitle): у «Печату (Улувату), Bali» хвост съедал
+  // различитель в названии. Формула выбора — в общем модуле.
+  const cityRuShort = cityCrumb(cityRu)?.name || cityRu;
+  const title = eventTitle(nameRu, ruDate(archiveDateIso(ev)), cityRu, 'ru', cityRuShort) || 'Событие';
   const ruText =
     ev.description_ru || (ev.source_lang === 'ru' ? ev.description : ev.description_en) || ev.description || '';
   // Нет своего текста — фактовое описание (см. eventDescriptionRu)
@@ -6414,6 +6499,10 @@ function monthIntro(facts, list, monthKey, cityPath, lang, total) {
 function monthPageHtml({ cityPath, monthKey, lang, list, cells, catById, total, past = false }) {
   const en = lang === 'en';
   const totalCount = Number.isFinite(total) ? total : list.length;
+  // Потолок MONTH_LIST_LIMIT: на странице только ближайшие 50 из totalCount.
+  // Текст страницы (интро, FAQ, ссылка «остальные на карте») обязан это называть,
+  // иначе GET-пара «Полный список — на этой странице» врёт при >50 событиях.
+  const truncated = totalCount > list.length;
   const loc = en ? CAT_CITY_NAME_EN[cityPath] || cityPath : CITY_NAME_RU_LOCATIVE[cityPath];
   const label = monthLabel(monthKey, lang);
   // «в ноябре 2026» — предложный падеж для RU (EN не меняется)
@@ -6451,7 +6540,11 @@ function monthPageHtml({ cityPath, monthKey, lang, list, cells, catById, total, 
     ? [
         [
           `How many events are there in ${loc} in ${label}?`,
-          `${list.length} events are announced${facts.catNames.length ? `: ${facts.catNames.join(', ')}` : ''}. The full list with dates is on this page.`,
+          `${list.length} events are announced${facts.catNames.length ? `: ${facts.catNames.join(', ')}` : ''}. ${
+            truncated
+              ? `Showing the ${list.length} nearest of ${totalCount} this month; every other event is on the city map.`
+              : 'The full list with dates is on this page.'
+          }`,
         ],
         [
           'Are there free events this month?',
@@ -6467,7 +6560,11 @@ function monthPageHtml({ cityPath, monthKey, lang, list, cells, catById, total, 
     : [
         [
           `Сколько событий ${loc} в ${label}?`,
-          `${list.length} событий${facts.catNames.length ? `: ${facts.catNames.join(', ')}` : ''}. Полный список с датами и площадками — на этой странице.`,
+          `${list.length} событий${facts.catNames.length ? `: ${facts.catNames.join(', ')}` : ''}. ${
+            truncated
+              ? `Показаны ${list.length} ближайших из ${totalCount}: остальные события месяца — на карте города.`
+              : 'Полный список с датами и площадками — на этой странице.'
+          }`,
         ],
         [
           'Есть ли бесплатные события в этом месяце?',
@@ -6500,6 +6597,15 @@ function monthPageHtml({ cityPath, monthKey, lang, list, cells, catById, total, 
     ...rows,
     '  </ul>',
   ];
+  if (truncated) {
+    lines.push(
+      `  <p class="seo-month-more">${
+        en
+          ? `The remaining ${totalCount - list.length} of ${totalCount} events are on the city map:`
+          : `Остальные ${totalCount - list.length} из ${totalCount} событий — на карте города:`
+      } <a href="${esc(hubHref)}">${esc(en ? `all events in ${loc}` : `все события ${loc}`)}</a></p>`,
+    );
+  }
   if (facts.cellLinks.length) {
     lines.push(
       `  <h2>${esc(en ? 'Categories this month' : 'Категории месяца')}</h2>`,
@@ -7766,11 +7872,10 @@ async function main() {
 
   const baseHtml = readFileSync(join(DIST, 'index.html'), 'utf8');
   const locs = [`${SITE_URL}/`];
-  // Заголовки страниц, попавших в sitemap: после сборки печатаем группы
-  // одинакового <title> в одном языке у РАЗНЫХ self-canonical событий — это
-  // near-dup, который дедуп по ключу не поймал (отдельный класс, не дельта
-  // задачи про клонов; список нужен, чтобы дефект был виден в build.log).
-  const sitemapTitleRows = [];
+  // Записи индексируемых страниц для поста-прохода уникальности <title>:
+  // (lang, title) → коллизия → суффикс-различитель. Здесь же — материал для
+  // dry-run отчёта похоже-копий.
+  const titleRecords = [];
 
   // Категории из БД (тот же anon-ключ) и ячейки «город × категория» (Фаза 4):
   // нужны и для посадочных страниц, и для блока «Категории в городе» на
@@ -8678,7 +8783,8 @@ async function main() {
     // греческих афиш Кипра в <title> стоял греческий текст, хотя h1 уже был
     // переведён (правило одно на обе версии).
     const nameRu = ev.title_ru || (ev.source_lang === 'en' ? ev.title : ev.title_en) || ev.title;
-    const title = eventTitle(nameRu, ruDate(occRu), city, 'ru') || 'Событие';
+    const cityRuShort = cityCrumb(city)?.name || city;
+    const title = eventTitle(nameRu, ruDate(occRu), city, 'ru', cityRuShort) || 'Событие';
     // Текст, который видит русскоязычный посетитель (html lang="ru"),
     // как localizedText(description, description_ru, …): перевод или оригинал
     const ruText =
@@ -8725,7 +8831,20 @@ async function main() {
     writePage(activeBaseHtml, path, metaRu);
     activePathMeta.set(path, metaRu);
     locs.push(url);
-    sitemapTitleRows.push({ lang: 'ru', id: ev.id, title, key: dupKey(ev, 'ru'), path });
+    titleRecords.push({
+      id: ev.id,
+      lang: 'ru',
+      title,
+      name: cleanText(nameRu),
+      date: ruDate(occRu),
+      city: resolveTitleCity(ruDate(occRu), city, cityRuShort),
+      time: ev.start_time ? String(ev.start_time).slice(0, 5) : '',
+      venue: ev.address || '',
+      path,
+      meta: metaRu,
+      indexable: true,
+      kind: 'active',
+    });
     // lastmod активного события = updated_at (см. activeLastmod), не дата сборки
     lastmods.set(url, activeLastmod(ev));
     pageEvents.push(path);
@@ -8769,7 +8888,20 @@ async function main() {
       writePage(activeBaseHtml, enPath, metaEn);
       activePathMeta.set(enPath, metaEn);
       locs.push(enUrl);
-      sitemapTitleRows.push({ lang: 'en', id: ev.id, title: titleEn, key: dupKey(ev, 'en'), path: enPath });
+      titleRecords.push({
+        id: ev.id,
+        lang: 'en',
+        title: titleEn,
+        name: cleanText(nameEn),
+        date: enDate(occEn),
+        city: cityEn || '',
+        time: ev.start_time ? String(ev.start_time).slice(0, 5) : '',
+        venue: ev.address || '',
+        path: enPath,
+        meta: metaEn,
+        indexable: true,
+        kind: 'active',
+      });
       lastmods.set(enUrl, activeLastmod(ev));
       hreflangPairs.set(url, enUrl);
       pageEnEvents += 1;
@@ -8830,6 +8962,14 @@ async function main() {
       continue;
     }
     const hasEn = eventHasEn(ev);
+    // Исходники title для поста-прохода уникальности: те же строки, что уходят
+    // в eventPageMetaFor (иначе пересборка заголовка разойдётся с базовой).
+    const nameRuArchive =
+      ev.title_ru || (ev.source_lang === 'en' ? ev.title : ev.title_en) || ev.title;
+    const nameEnArchive = ev.title_en || ev.title || '';
+    const cityRuRaw = typeof ev.city === 'string' ? ev.city.trim() : '';
+    const cityRuShort = cityCrumb(cityRuRaw)?.name || cityRuRaw;
+    const cityEnArchive = cityEnLabel(ev.city);
     const path = `event/${ev.id}/${eventSlug(ev, 'ru')}`;
     const url = `${SITE_URL}/${path}/`;
     const enPath = `en/event/${ev.id}/${eventSlug(ev, 'en')}`;
@@ -8887,7 +9027,20 @@ async function main() {
       locs.push(url);
       writtenPageUrls.add(url);
       pastInSitemap += 1;
-      sitemapTitleRows.push({ lang: 'ru', id: ev.id, title: metaRu.title, key: dupKey(ev, 'ru'), path });
+      titleRecords.push({
+        id: ev.id,
+        lang: 'ru',
+        title: metaRu.title,
+        name: cleanText(nameRuArchive),
+        date: ruDate(archiveDateIso(ev)),
+        city: resolveTitleCity(ruDate(archiveDateIso(ev)), cityRuRaw, cityRuShort),
+        time: ev.start_time ? String(ev.start_time).slice(0, 5) : '',
+        venue: ev.address || '',
+        path,
+        meta: metaRu,
+        indexable: true,
+        kind: 'past',
+      });
     }
     pastRuPages += 1;
     if (hasEn) {
@@ -8916,11 +9069,168 @@ async function main() {
         locs.push(enUrl);
         writtenPageUrls.add(enUrl);
         hreflangPairs.set(url, enUrl);
-        sitemapTitleRows.push({ lang: 'en', id: ev.id, title: metaEn.title, key: dupKey(ev, 'en'), path: enPath });
+        titleRecords.push({
+          id: ev.id,
+          lang: 'en',
+          title: metaEn.title,
+          name: cleanText(nameEnArchive),
+          date: enDate(archiveDateIso(ev)),
+          city: cityEnArchive,
+          time: ev.start_time ? String(ev.start_time).slice(0, 5) : '',
+          venue: ev.address || '',
+          path: enPath,
+          meta: metaEn,
+          indexable: true,
+          kind: 'past',
+        });
       }
       pastEnPages += 1;
     }
   }
+  // --- Уникальность <title> среди индексируемых страниц (Фаза 2б) ----------
+  // Группы (lang, title) → у всех, кроме первой по id, пересобираем заголовок
+  // с суффиксом. Меняем только страницы коллизий: 3 000+ остальных title
+  // остаются прежними. Активные страницы уже записаны — переписываем их;
+  // архивные лежат в буфере — перерисовываем до записи.
+  const titleChanged = assignUniqueTitles(titleRecords);
+  if (titleChanged.length) {
+    const pastBufferIndex = new Map(pastPagesBuffer.map((p, i) => [p.path, i]));
+    for (const rec of titleChanged) {
+      rec.meta.title = rec.title;
+      rec.meta.ogTitle = rec.title;
+      // SPA при гидратации читает эту карту (src/lib/seo.ts) и ставит ровно тот
+      // же title — иначе React перетёр бы статику базовым (совпадающим) текстом.
+      rec.meta.titleOverride = { id: rec.id, lang: rec.lang, title: rec.title };
+      if (rec.kind === 'past') {
+        const i = pastBufferIndex.get(rec.path);
+        if (i !== undefined) pastPagesBuffer[i].html = renderPage(pastBaseHtml, rec.meta);
+      } else {
+        writePage(activeBaseHtml, rec.path, rec.meta);
+      }
+    }
+    console.log(
+      `  title-уникальность: суффикс-различитель у ${titleChanged.length} стр.` +
+        ` (RU ${titleChanged.filter((r) => r.lang === 'ru').length}, EN ${titleChanged.filter((r) => r.lang === 'en').length})`,
+    );
+    for (const rec of titleChanged.slice(0, 20)) {
+      console.log(`    ${rec.lang}:${rec.id} → ${rec.title}`);
+    }
+    if (titleChanged.length > 20) console.log(`    … ещё ${titleChanged.length - 20}`);
+  }
+
+  // --- Dry-run: кластеры «похоже-копий» (Фаза 3, без автоприменения) -------
+  // Тот же город + та же дата + площадка (первые 3 слова адреса) + схожесть
+  // названий ≥ 0.6. В файл и лог — для решения владельца: часть таких пар это
+  // РАЗНЫЕ события (деревни, обед/ужин), автоматически их склеивать нельзя.
+  {
+    const rows = [];
+    const seen = new Set();
+    for (const ev of [...events, ...allPastPages]) {
+      const id = String(ev.id).toLowerCase();
+      if (!ev || typeof ev.id !== 'string' || seen.has(id)) continue;
+      if (clonePageSkipIds.has(id)) continue; // уже клон дедупа — не «кандидат»
+      if (consolidatedIds.has(id)) continue; // уже консолидирован на keeper'а
+      seen.add(id);
+      rows.push(ev);
+    }
+    const tokensOf = (s) => new Set(dedupeTitleKey(s).split(' ').filter((w) => w.length > 1));
+    const dice = (a, b) => {
+      if (!a.size || !b.size) return 0;
+      let common = 0;
+      for (const w of a) if (b.has(w)) common += 1;
+      return (2 * common) / (a.size + b.size);
+    };
+    const simOf = (a, b) => {
+      const names = (ev) => [ev.title, ev.title_ru, ev.title_en].filter(Boolean);
+      let best = 0;
+      for (const x of names(a)) for (const y of names(b)) best = Math.max(best, dice(tokensOf(x), tokensOf(y)));
+      return best;
+    };
+    const venueKey = (ev) => {
+      const first = String(ev.address || '').split(',')[0];
+      return dedupeTitleKey(first).split(' ').slice(0, 3).join(' ');
+    };
+    const byGeometry = new Map();
+    for (const ev of rows) {
+      const vk = venueKey(ev);
+      if (!vk) continue;
+      const k = `${(ev.start_date || '').slice(0, 10)}|${dedupeTitleKey(ev.city)}|${vk}`;
+      if (!byGeometry.has(k)) byGeometry.set(k, []);
+      byGeometry.get(k).push(ev);
+    }
+    const parent = new Map();
+    const find = (x) => {
+      let r = x;
+      while (parent.get(r) !== r) r = parent.get(r);
+      return r;
+    };
+    const union = (a, b) => {
+      const ra = find(a);
+      const rb = find(b);
+      if (ra !== rb) parent.set(rb, ra);
+    };
+    for (const ev of rows) parent.set(ev.id, ev.id);
+    const pairSim = new Map();
+    for (const group of byGeometry.values()) {
+      for (let i = 0; i < group.length; i += 1) {
+        for (let j = i + 1; j < group.length; j += 1) {
+          const sim = simOf(group[i], group[j]);
+          if (sim < 0.6) continue;
+          union(group[i].id, group[j].id);
+          pairSim.set(`${group[i].id}|${group[j].id}`, sim);
+        }
+      }
+    }
+    const byRoot = new Map();
+    for (const ev of rows) {
+      const r = find(ev.id);
+      if (!byRoot.has(r)) byRoot.set(r, []);
+      byRoot.get(r).push(ev);
+    }
+    const clusters = [];
+    for (const members of byRoot.values()) {
+      if (members.length < 2) continue;
+      const ids = new Set(members.map((m) => m.id));
+      const sims = [...pairSim.entries()].filter(([k]) => {
+        const [a, b] = k.split('|');
+        return ids.has(a) && ids.has(b);
+      });
+      const maxSim = sims.length ? Math.max(...sims.map(([, s]) => s)) : 0;
+      clusters.push({
+        maxSimilarity: Math.round(maxSim * 100) / 100,
+        members: members
+          .map((m) => {
+            let best = 0;
+            for (const [k, s] of sims) {
+              const [a, b] = k.split('|');
+              if ((a === m.id || b === m.id) && s > best) best = s;
+            }
+            return {
+              id: m.id,
+              title: m.title_ru || m.title,
+              start_time: m.start_time || null,
+              status: m.status || 'active',
+              similarity: Math.round(best * 100) / 100,
+            };
+          })
+          .sort((a, b) => String(a.id).localeCompare(String(b.id))),
+      });
+    }
+    clusters.sort((a, b) => b.maxSimilarity - a.maxSimilarity);
+    writeFileSync(
+      join(DIST, 'dup-clusters.json'),
+      `${JSON.stringify({ generatedAt: TODAY_ISO, count: clusters.length, clusters }, null, 2)}\n`,
+    );
+    console.log(
+      `  похоже-копии (dry-run, без автоприменения): ${clusters.length} кластеров → dist/dup-clusters.json`,
+    );
+    for (const c of clusters.slice(0, 10)) {
+      console.log(
+        `    ${c.members.map((m) => `${m.id.slice(0, 8)}(${m.start_time || '-'})`).join(' / ')} · ${c.maxSimilarity}`,
+      );
+    }
+  }
+
   mark('рендер архивных страниц (буфер в памяти)');
   await writePagesParallel(pastPagesBuffer);
   mark('запись архивных страниц на диск');
@@ -8931,26 +9241,22 @@ async function main() {
         ? `; клонов дедупа не рендерим (их пишет путь алиасов): ${dedupeClonePageSkips} стр.`
         : ''),
   );
-  // Остаточный класс: одинаковый <title> в sitemap у РАЗНЫХ событий, которые
-  // дедуп по ключу (title+дата+город) не объединил — обычно обрезанный шаблон
-  // названия у разных событий. Печатаем id и ключ: это отдельная задача, но
-  // дефект обязан быть виден в build.log, а не только в выдаче Google.
+  // Остаточный контроль: после поста-прохода коллизий быть не должно. Если
+  // они остались (например, суффикс не влез в потолок 70) — печатаем id, чтобы
+  // дефект был виден в build.log, а не только в выдаче Google.
   {
     const byTitle = new Map();
-    for (const row of sitemapTitleRows) {
+    for (const row of titleRecords) {
       const k = `${row.lang}|${row.title}`;
       if (!byTitle.has(k)) byTitle.set(k, []);
       byTitle.get(k).push(row);
     }
     const sameTitle = [...byTitle.entries()].filter(([, rows]) => rows.length > 1);
-    const sameTitleUrls = sameTitle.reduce((n, [, rows]) => n + rows.length, 0);
     console.log(
-      `  одинаковый <title> в sitemap у разных self-canonical событий (дедуп не поймал): ${sameTitle.length} групп / ${sameTitleUrls} URL`,
+      `  одинаковый <title> в sitemap после поста-прохода: ${sameTitle.length} групп / ${sameTitle.reduce((n, [, r]) => n + r.length, 0)} URL`,
     );
     for (const [key, rows] of sameTitle.slice(0, 20)) {
-      console.log(
-        `    ${key.slice(0, 110)} → ${rows.map((r) => `${r.lang}:${r.id} (${r.key})`).join(', ')}`,
-      );
+      console.log(`    ${key.slice(0, 110)} → ${rows.map((r) => `${r.lang}:${r.id}`).join(', ')}`);
     }
     if (sameTitle.length > 20) console.log(`    … ещё групп: ${sameTitle.length - 20}`);
   }
@@ -9346,9 +9652,20 @@ async function main() {
       ru: hasPath(keptRuPath) ? `${SITE_URL}/${keptRuPath}/` : null,
       en: eventHasEn(canonicalEv) && hasPath(keptEnPath) ? `${SITE_URL}/${keptEnPath}/` : null,
     };
+    // Страница-алиас показывает мету keeper'а. Если у keeper'а был суффикс
+    // title (коллизия), отдаём его SPA под id клона — иначе гидратация на
+    // адресе клона перетёрла бы заголовок базовым (совпадающим) текстом.
+    const aliasMeta = { ...meta, aliasMap };
+    if (meta.titleOverride) {
+      aliasMeta.titleOverride = {
+        ...meta.titleOverride,
+        id: String(ev.id),
+        lang: en ? 'en' : 'ru',
+      };
+    }
     pastPagesBuffer.push({
       path: aliasPath,
-      html: renderPage(pastBaseHtml, { ...meta, aliasMap }),
+      html: renderPage(pastBaseHtml, aliasMeta),
     });
     aliasSeen.add(aliasPath);
     aliasPages += 1;
@@ -9904,7 +10221,7 @@ async function main() {
   console.log(`SEO: article-link: переписано ссылок на события: ${articleLinkRewrites.length}`);
 }
 
-export { isFactsPlaceholder, eventDescriptionRu, eventDescriptionEn };
+export { isFactsPlaceholder, eventDescriptionRu, eventDescriptionEn, monthPageHtml };
 
 // SEO_NO_RUN=1 — импорт модуля ради юнит-проверки функций без сборки страниц
 if (!process.env.SEO_NO_RUN) {
