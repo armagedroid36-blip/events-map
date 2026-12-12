@@ -174,6 +174,13 @@ if [ -f "$REPO_NATIVE/scripts/dot-1412-ghost-recurrence-archive.mjs" ]; then
   SNAPSHOT="$LOCALAPPDATA/Temp/dot1412-full.json" APPLY=1 node --env-file=.env "$REPO_NATIVE/scripts/dot-1412-ghost-recurrence-archive.mjs" || echo "призраки 1412: скрипт вернул ошибку, смотри вывод выше"
 fi
 
+# 1474: настоящий дубль двух источников — «Christmas Village in Ayia Napa Marina»
+#       (CN 018d7128 ↔ bz 89c55c3a, одна точка, старт 28.11; арбитр CN: 28.11–06.01)
+if [ -f "$REPO_NATIVE/scripts/dot-1474-marina-dupe-fix.mjs" ]; then
+  echo "--- дубль марины Айя-Напы (dot-1474-marina-dupe-fix.mjs)"
+  APPLY=1 node --env-file=.env "$REPO_NATIVE/scripts/dot-1474-marina-dupe-fix.mjs" || echo "дубль 1474: скрипт вернул ошибку, смотри вывод выше"
+fi
+
 PAT=$(printf "protocol=https\nhost=github.com\n\n" | git credential fill | grep '^password=' | cut -d= -f2-)
 api="https://api.github.com/repos/armagedroid36-blip/events-map"
 for wf in collect-events.yml rebuild-pages.yml; do
