@@ -625,7 +625,7 @@ export default function FiltersPanel({
           setQueryDraft('');
           onReset?.();
         }}
-        className="w-full rounded-md border border-gray-400 px-2 py-1.5 hover:border-gray-500 text-sm text-gray-600 hover:bg-gray-50"
+        className="sticky bottom-0 z-10 w-full rounded-md border border-gray-400 bg-white px-2 py-1.5 hover:border-gray-500 text-sm text-gray-600 hover:bg-gray-50"
       >
         {t('filters.reset')}
       </button>
