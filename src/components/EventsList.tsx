@@ -8,7 +8,7 @@ import type { Category, EventItem } from '../lib/types';
 import { localizedText } from '../lib/translate';
 import { formatTimeHM, todayIso } from '../lib/dates';
 import { placeCityLabel } from '../lib/address';
-import { nextOccurrenceDate } from '../lib/recurrence';
+import { nextOccurrenceDate, upcomingSortKey } from '../lib/recurrence';
 import FavoriteButton from './FavoriteButton';
 
 /** Размер первой порции и шаг догрузки */
@@ -75,9 +75,20 @@ export default function EventsList({ events, categories, selectedId, onSelect, f
   // правилу повтора (не по дате начала серии), для разовых — start_date.
   const sorted = useMemo(() => {
     const today = todayIso();
-    const withOcc = events.map((ev) => ({ ev, occ: nextOccurrenceDate(ev, today) }));
+    const withOcc = events.map((ev) => ({
+      ev,
+      occ: nextOccurrenceDate(ev, today),
+      // Сортировочный ключ: у идущего многодневного события — сегодня,
+      // иначе программы с октябрьским стартом стоят выше сегодняшних
+      sortKey: upcomingSortKey(ev, today),
+    }));
     withOcc.sort((a, b) => {
-      if (a.occ !== b.occ) return a.occ < b.occ ? -1 : 1;
+      if (a.sortKey !== b.sortKey) return a.sortKey < b.sortKey ? -1 : 1;
+      // В пределах одного дня идущие многодневные программы — после событий,
+      // которые начинаются именно сегодня (у идущих подпись «с 26.10»)
+      const aOn = !a.ev.recurrence && a.ev.start_date < today ? 1 : 0;
+      const bOn = !b.ev.recurrence && b.ev.start_date < today ? 1 : 0;
+      if (aOn !== bOn) return aOn - bOn;
       const at = a.ev.start_time ?? '';
       const bt = b.ev.start_time ?? '';
       if (at !== bt) return at < bt ? -1 : 1;
@@ -169,7 +180,21 @@ export default function EventsList({ events, categories, selectedId, onSelect, f
           // (Нячанг→Nha Trang, Дананг→Da Nang, Бали/районы→Bali); не
           // распознан — исходная строка (fallback, не пустая) — lib/address.
           const cityText = placeCityLabel(ev.city, lang) || ev.city;
-          const meta = [occurrenceLine(occ, ev.start_time, lang, weekdayNames), cityText]
+          // Идущее многодневное событие (старт прошёл, конец в будущем):
+          // дата на карточке — реальный старт, поэтому пишем приставку «с»,
+          // иначе выглядит как событие прошедшего дня (запуск 1482).
+          const today = todayIso();
+          const ongoing =
+            !ev.recurrence &&
+            !!ev.start_date &&
+            ev.start_date < today &&
+            !!ev.end_date &&
+            ev.end_date >= today;
+          const dateText = occurrenceLine(occ, ev.start_time, lang, weekdayNames);
+          const meta = [
+            ongoing ? `${lang === 'ru' ? 'с' : 'from'} ${dateText}` : dateText,
+            cityText,
+          ]
             .filter(Boolean)
             .join(' • ');
           return (

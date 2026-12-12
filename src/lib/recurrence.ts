@@ -74,6 +74,29 @@ export function nextOccurrenceDate(
 }
 
 /**
+ * Ключ сортировки списка «ближайшие» — ТОЛЬКО для сортировки, не для подписи.
+ *
+ * Запуск 1482: «Лента» открывалась на 30 карточках, начавшихся в октябре.
+ * У НЕрегулярного события, которое уже идёт (start_date в прошлом, end_date
+ * в будущем), nextOccurrenceDate отдаёт start_date, поэтому длинные программы
+ * («Free Digital Skills» 26.10 → 31.01.2027, «Книжный клуб» 27.10 → 30.06.2027)
+ * вставали выше сегодняшних — класс 75 живых карточек. Здесь такие карточки
+ * получают сегодняшний ключ, а дату на карточке по-прежнему печатает
+ * nextOccurrenceDate (реальный старт, с приставкой «с» в списке).
+ */
+export function upcomingSortKey(
+  ev: { recurrence?: Recurrence | null; start_date?: string; end_date?: string | null },
+  todayIsoDate: string,
+): string {
+  const occ = nextOccurrenceDate(ev, todayIsoDate);
+  if (ev.recurrence) return occ;
+  const first = ev.start_date;
+  if (!first || first >= todayIsoDate) return occ;
+  const last = ev.end_date || first;
+  return last >= todayIsoDate ? todayIsoDate : occ;
+}
+
+/**
  * Событие ЗАВЕРШИЛОСЬ: последний день в прошлом и у серии больше нет будущих
  * вхождений. Разовое — последний день `end_date || start_date`; регулярное —
  * только когда nextOccurrenceDate тоже отдаёт прошедшую дату (у серии с
