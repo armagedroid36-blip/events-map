@@ -26,13 +26,13 @@ const base = {
 // 1. нет end_time → конец дня, а не 00:00
 check('нет end_time → endDate = конец дня', () => {
   const n = eventNode({ ...base });
-  assert.equal(n.endDate, '2026-12-19T23:59:59');
+  assert.equal(n.endDate, '2026-12-19T23:59:59+02:00');
 });
 
 // 2. end_time известен → конец вхождения с временем
 check('end_time 22:30 → endDate с временем', () => {
   const n = eventNode({ ...base, end_time: '22:30:00' });
-  assert.equal(n.endDate, '2026-12-19T22:30:00');
+  assert.equal(n.endDate, '2026-12-19T22:30:00+02:00');
 });
 
 // 3. многодневное разовое → последний день (дата), как и было
@@ -50,7 +50,7 @@ check('без start_time → endDate = дата', () => {
 // 5. end_time 23:59 (значение из лент) → конец дня, но НЕ раньше начала
 check('end_time 23:59 → endDate 23:59 не раньше начала', () => {
   const n = eventNode({ ...base, end_time: '23:59:00' });
-  assert.equal(n.endDate, '2026-12-19T23:59:00');
+  assert.equal(n.endDate, '2026-12-19T23:59:00+02:00');
   assert.ok(Date.parse(n.endDate) > Date.parse(n.startDate));
 });
 
@@ -83,7 +83,7 @@ check('CONTROL: endDate >= startDate во всех кейсах', () => {
 // 8. Ночной концерт 22:00→04:00: конец на следующий день
 check('ночной 22:00→04:00 → endDate на следующий день', () => {
   const n = eventNode({ ...base, start_time: '22:00:00', end_time: '04:00:00' });
-  assert.equal(n.endDate, '2026-12-20T04:00:00');
+  assert.equal(n.endDate, '2026-12-20T04:00:00+02:00');
 });
 
 // 9. Контроль чувствительности: старый код дал бы 00:00 (дата без времени)

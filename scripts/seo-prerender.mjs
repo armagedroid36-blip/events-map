@@ -37,6 +37,7 @@ import {
 // слэша) НЕ трогаем — клиентский normPath (src/App.tsx) срезает хвостовой
 // слэш сам.
 
+import { cityZone } from './card-local-today.mjs';
 import { createClient } from '@supabase/supabase-js';
 import {
   existsSync,
@@ -1361,6 +1362,36 @@ function normTime(t) {
  *   * end_time < start_time (переход через полночь) → "<sd + 1 день>T<end_time>".
  * Нет start_time — длительность неопределима (startDate без времени) → null.
  */
+// Часовой пояс карточки → смещение для JSON-LD. Google рекомендует offset в
+// startDate/endDate: без него «2027-01-24T20:30» неоднозначен (UTC? местное?),
+// а сайт мультипоясный (Бали +08, Кипр +02/+03, Вьетнам +07). Смещение берём из
+// Intl по поясу города и ДАТЕ вхождения (переходы на летнее время учитываются),
+// два прохода — на случай границы перехода.
+const OFFSET_FMT = new Map();
+function zoneOffsetMinutes(zone, ms) {
+  let f = OFFSET_FMT.get(zone);
+  if (!f) {
+    f = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' });
+    OFFSET_FMT.set(zone, f);
+  }
+  const part = f.formatToParts(new Date(ms)).find((p) => p.type === 'timeZoneName');
+  const m = /GMT([+-])(\d{2}):(\d{2})/.exec(part ? part.value : '');
+  if (!m) return 0;
+  return (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3]));
+}
+/** '+02:00' для местного времени isoLocal ('2027-01-24T20:30[:ss]') в поясе города. */
+function localOffsetSuffix(city, isoLocal) {
+  if (!isoLocal || !isoLocal.includes('T')) return '';
+  const base = Date.parse(`${isoLocal}Z`);
+  if (!Number.isFinite(base)) return '';
+  const zone = cityZone(city);
+  let off = zoneOffsetMinutes(zone, base);
+  const off2 = zoneOffsetMinutes(zone, base - off * 60000);
+  if (off2 !== off) off = off2;
+  const abs = Math.abs(off);
+  return `${off < 0 ? '-' : '+'}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`;
+}
+
 function occurrenceEnd(sd, startTime, endTime) {
   if (!sd) return null;
   const st = normTime(startTime);
@@ -2066,6 +2097,9 @@ function eventJsonLd(ev, url, lang = 'ru', image = null, mode = 'active') {
     // 2027-01-24T20:30). Google читает это как противоречивый endDate и не
     // показывает rich-результат. Ставим конец дня явно.
     : ed || (ev.start_time ? `${sd}T23:59:59` : sd);
+  // Смещение пояса — только у значений СО ВРЕМЕНЕМ (у «голой» даты его нет).
+  const tzSuffix = (isoLocal) => localOffsetSuffix(city, isoLocal);
+  const endDateWithTz = endDateIso.includes('T') ? `${endDateIso}${tzSuffix(endDateIso)}` : endDateIso;
   // «Завершилось» считаем по ПОСЛЕДНЕМУ дню события, а не по дате начала вхождения:
   // идущее многодневное событие (старт в прошлом, последний день ещё не наступил)
   // НЕ прошедшее — иначе у него пропадали offers.availability и endDate (прогон 74:
@@ -2090,7 +2124,7 @@ function eventJsonLd(ev, url, lang = 'ru', image = null, mode = 'active') {
     '@type': 'Event',
     name,
     url,
-    startDate: ev.start_time ? `${sd}T${ev.start_time}` : sd,
+    startDate: ev.start_time ? `${sd}T${ev.start_time}${tzSuffix(`${sd}T${ev.start_time}`)}` : sd,
     eventStatus: removed
       ? 'https://schema.org/EventCancelled'
       : 'https://schema.org/EventScheduled',
@@ -2129,7 +2163,7 @@ function eventJsonLd(ev, url, lang = 'ru', image = null, mode = 'active') {
         }),
   };
   if (text) doc.description = cleanText(text);
-  if (!ended) doc.endDate = endDateIso;
+  if (!ended) doc.endDate = endDateWithTz;
   if (photo) doc.image = photo;
   if (organizerName) {
     doc.organizer = {
