@@ -2102,7 +2102,11 @@ function eventJsonLd(ev, url, lang = 'ru', image = null, mode = 'active') {
         ? { geo: { '@type': 'GeoCoordinates', latitude: lat, longitude: lng } }
         : {}),
     },
-    ...(removed
+    // Offer выводим ТОЛЬКО при известной валюте: без price/priceCurrency узел
+    // неполный по правилам Google Rich Results (Offer с одним availability/url
+    // даёт предупреждение «Missing field price» и rich-результат не показывается).
+    // Отсутствие offers у Event допустимо (обязательные поля — name/startDate/location).
+    ...(removed || !currency
       ? {}
       : {
           offers: {
@@ -2110,7 +2114,8 @@ function eventJsonLd(ev, url, lang = 'ru', image = null, mode = 'active') {
             url,
             // price/priceCurrency — только при известной валюте. Без неё «usd» по умолчанию
             // объявлял поисковику 200000 VND как 200000 USD (дефект 1186/1187).
-            ...(currency ? { price, priceCurrency: currency } : {}),
+            price,
+            priceCurrency: currency,
             ...(availability ? { availability } : {}),
             ...(validFrom ? { validFrom } : {}),
             ...(ev.donation ? { description: 'donation' } : {}),
@@ -10245,7 +10250,7 @@ async function main() {
   console.log(`SEO: article-link: переписано ссылок на события: ${articleLinkRewrites.length}`);
 }
 
-export { isFactsPlaceholder, eventDescriptionRu, eventDescriptionEn, monthPageHtml, orgProfileHasEvents };
+export { isFactsPlaceholder, eventDescriptionRu, eventDescriptionEn, monthPageHtml, orgProfileHasEvents, eventJsonLd };
 
 // SEO_NO_RUN=1 — импорт модуля ради юнит-проверки функций без сборки страниц
 if (!process.env.SEO_NO_RUN) {
