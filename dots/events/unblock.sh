@@ -181,6 +181,13 @@ if [ -f "$REPO_NATIVE/scripts/dot-1474-marina-dupe-fix.mjs" ]; then
   APPLY=1 node --env-file=.env "$REPO_NATIVE/scripts/dot-1474-marina-dupe-fix.mjs" || echo "дубль 1474: скрипт вернул ошибку, смотри вывод выше"
 fi
 
+# 1475: ночной конец без end_date — единственная живая карточка, где 23:00→04:00
+#       переходит на следующее утро (конец 27.12, а не «эта же дата 23:59»)
+if [ -f "$REPO_NATIVE/scripts/dot-1475-overnight-enddate-fix.mjs" ]; then
+  echo "--- ночной конец без end_date (dot-1475-overnight-enddate-fix.mjs)"
+  APPLY=1 node --env-file=.env "$REPO_NATIVE/scripts/dot-1475-overnight-enddate-fix.mjs" || echo "ночной конец 1475: скрипт вернул ошибку, смотри вывод выше"
+fi
+
 PAT=$(printf "protocol=https\nhost=github.com\n\n" | git credential fill | grep '^password=' | cut -d= -f2-)
 api="https://api.github.com/repos/armagedroid36-blip/events-map"
 for wf in collect-events.yml rebuild-pages.yml; do
