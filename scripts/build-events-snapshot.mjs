@@ -173,6 +173,16 @@ function cityPathOf(rawCity) {
 /** Потолок событий в городском снимке = потолок маркеров карты события */
 const CITY_SNAPSHOT_LIMIT = 300;
 
+/** Потолок для СТРАНОВОГО снимка (Кипр). Страна — объединение пяти городов,
+ *  поэтому общий потолок 300 её режет по живому: замер 12.12.2026 на проде —
+ *  /data/events-cyprus.json 300 карточек при 531 живом кипрском событии,
+ *  потеряно 231 живое (первые: 2026-12-22), тогда как у Никосии и Лимасола
+ *  живых 235 и 163 — они в 300 влезают целиком. Последствия: карта и лента
+ *  страны показывают 300 из 531, а страница выпавшего события не находит себя
+ *  в городском файле и грузит общий снимок (235 КБ gzip вместо ~90 КБ).
+ *  1200 карточек ≈ 200 КБ gzip — потолок остаётся, но живой набор не режет. */
+const COUNTRY_SNAPSHOT_LIMIT = 1200;
+
 /** Реальное правило повтора (то же определение, что в archive-past.mjs):
  *  jsonb 'null', NULL и пустой объект правилом не считаются. */
 function hasRule(rec) {
@@ -216,6 +226,9 @@ function writeCitySnapshots(cards, categories, generatedAt) {
   }
   const today = new Date().toISOString().slice(0, 10);
   for (const [city, list] of groups) {
+    // Страновой снимок (Кипр) — объединение пяти городов: его потолок выше,
+    // иначе 300 режет живой набор (см. COUNTRY_SNAPSHOT_LIMIT).
+    const limit = city === 'cyprus' ? COUNTRY_SNAPSHOT_LIMIT : CITY_SNAPSHOT_LIMIT;
     const ordered = list
       .slice()
       .sort(
@@ -224,7 +237,7 @@ function writeCitySnapshots(cards, categories, generatedAt) {
           String(a.start_date ?? '').localeCompare(String(b.start_date ?? '')) ||
           String(a.id).localeCompare(String(b.id)),
       )
-      .slice(0, CITY_SNAPSHOT_LIMIT);
+      .slice(0, limit);
     const payload = {
       generated_at: generatedAt,
       source: 'list_active_event_cards',
