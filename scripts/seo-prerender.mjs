@@ -4224,6 +4224,16 @@ function orgSkipReason(profile, hasEvents) {
 /** Сколько событий организатора показываем на его странице */
 const ORG_EVENTS_LIMIT = 20;
 
+/** Есть ли у профиля ХОТЯ БЫ одно событие (активное или прошедшее): решает,
+ *  индексируется ли страница /org/<id>/ и попадает ли она в sitemap.
+ *  Профиль только с bio (0 событий) публикуется, но в индекс не идёт. */
+function orgProfileHasEvents(items) {
+  if (!items) return false;
+  const active = Array.isArray(items.active) ? items.active.length : 0;
+  const past = Array.isArray(items.past) ? items.past.length : 0;
+  return active + past > 0;
+}
+
 /**
  * Блок «События организатора» на странице /org/<id>/ (RU) и /en/org/<id>/ (EN):
  * сначала БЛИЖАЙШИЕ активные события (по дате), а если их нет — ПРОШЕДШИЕ
@@ -9780,6 +9790,13 @@ async function main() {
         : '';
     const image = avatar ? absPhoto(avatar) : LOGO_URL;
     const items = orgItems.get(id) ?? { active: [], past: [] };
+    // Профиль БЕЗ единого события (ни активного, ни прошедшего) — индексируемая
+    // посадочная с self-canonical и нулём ссылок на события: ровно тот класс
+    // «пустая страница», что запрещён гейтом sitemap. Условие публикации
+    // (orgProfilePublished) не трогаем — профиль с bio остаётся доступным по
+    // прямой ссылке (навигация не ломается), но из индекса и sitemap выпадает:
+    // у Google нет повода обходить страницу, где событий не было никогда.
+    const orgIndexable = orgProfileHasEvents(items);
     // Разметка блока: h1 имя + bio + «События организатора» (ближайшие, иначе
     // прошедшие; пусто — «Пока нет событий»). Контакты — не выводятся (см. выше).
     const orgBlockHtml = (lang) => {
@@ -9856,9 +9873,12 @@ async function main() {
         { hreflang: 'x-default', href: enRoot },
       ],
       bodySeo: orgBlockHtml('ru'),
+      noindex: !orgIndexable,
     });
-    locs.push(url);
-    hreflangPairs.set(url, enUrl);
+    if (orgIndexable) {
+      locs.push(url);
+      hreflangPairs.set(url, enUrl);
+    }
     writePage(baseHtml, `en/org/${encodeURIComponent(id)}`, {
       lang: 'en',
       title: titleEn,
@@ -9875,8 +9895,9 @@ async function main() {
         { hreflang: 'x-default', href: enRoot },
       ],
       bodySeo: orgBlockHtml('en'),
+      noindex: !orgIndexable,
     });
-    locs.push(enUrl);
+    if (orgIndexable) locs.push(enUrl);
     pageOrgs += 1;
     pageOrgsEn += 1;
     console.log(
@@ -10224,7 +10245,7 @@ async function main() {
   console.log(`SEO: article-link: переписано ссылок на события: ${articleLinkRewrites.length}`);
 }
 
-export { isFactsPlaceholder, eventDescriptionRu, eventDescriptionEn, monthPageHtml };
+export { isFactsPlaceholder, eventDescriptionRu, eventDescriptionEn, monthPageHtml, orgProfileHasEvents };
 
 // SEO_NO_RUN=1 — импорт модуля ради юнит-проверки функций без сборки страниц
 if (!process.env.SEO_NO_RUN) {
