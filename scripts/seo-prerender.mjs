@@ -2183,9 +2183,15 @@ function eventJsonLd(ev, url, lang = 'ru', image = null, mode = 'active') {
   // почти всегда 'en' (данные VisitCyprus/Cyprus Now), из-за чего разметка
   // противоречила странице. Прочие RU-страницы — как раньше (languages[0] ||
   // language || source_lang).
+  // ... Прочие RU-страницы — язык ТЕКСТА страницы: если напечатанное название
+  // русское, это 'ru' независимо от source_lang источника (у балийских и
+  // вьетнамских TG-карточек source_lang='en', хотя страница и карточка русские
+  // — 3 из 60 живых RU-страниц объявляли 'en', противореча своему тексту).
+  const cyrName = /[А-Яа-яЁё]/.test(String(name || ''));
   if (en) doc.inLanguage = 'en';
+  else if (cyrName) doc.inLanguage = 'ru';
   else if (CYPRUS_PAGE_PATHS.has(cityCrumb(ev.city)?.path)) doc.inLanguage = 'ru';
-  else if (langField) doc.inLanguage = langField;
+  else doc.inLanguage = langField || 'ru';
 
   // Хлебная крошка: Главная/Home > город (если распознан по ev.city) >
   // название события как в h1 статического блока. @graph — как у статей
