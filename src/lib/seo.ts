@@ -24,6 +24,7 @@
 //                           canonical и og:url УДАЛЯЮТСЯ (как в статике, где
 //                           их в index.html нет)
 import { config } from '../config';
+import { eventTitleCore } from './titleCore.mjs';
 import { photoUrl } from './api';
 import { todayIso, isArchiveIndexable } from './dates';
 import { eventHasEn, eventSlug } from './slug';
@@ -32,6 +33,7 @@ import {
   CITY_NAME_BY_PATH,
   CITY_NAME_RU,
   CITY_NAME_RU_LOCATIVE,
+  cityCrumbLabel,
   cityLocativeRu,
   placeCityLabel,
   placeCityPrefix,
@@ -227,28 +229,45 @@ function snippet(text: string | null | undefined, max: number): string {
 }
 
 /** Заголовок событийной страницы: дата и город присутствуют ВСЕГДА, обрезается
- * только название. Синхронно с seo-prerender.mjs (eventTitle): snippet режет
- * строку с конца, поэтому длинное название съедало дату и город, а пары RU/EN
- * одного события получали идентичный заголовок. Дату и город не режем никогда —
- * при нехватке места сжимается название (минимум EVENT_TITLE_MIN_NAME знаков). */
-const EVENT_TITLE_MAX = 65;
-const EVENT_TITLE_MIN_NAME = 20;
-
+ * только название. Формула — в общем модуле titleCore.mjs (тот же расчёт в
+ * seo-prerender.mjs): бюджет считается от хвоста, при длинном городе берётся
+ * короткая подпись. Дата и город не режутся никогда. */
 function eventTitle(
   name: string | null | undefined,
   date: string,
   city: string,
   lang: 'ru' | 'en' = 'ru',
+  cityShort = '',
 ): string {
-  const tail = [date, city].filter(Boolean).join(' · ');
   const cleanName =
     String(name ?? '')
       .replace(/<[^>]*>/g, ' ')
       .replace(/\s+/g, ' ')
       .trim() || (lang === 'en' ? 'Event' : 'Событие');
-  if (!tail) return snippet(cleanName, EVENT_TITLE_MAX);
-  const budget = Math.max(EVENT_TITLE_MIN_NAME, EVENT_TITLE_MAX - tail.length - 4);
-  return `${snippet(cleanName, budget)} — ${tail}`;
+  return eventTitleCore(cleanName, date, city, lang, cityShort);
+}
+
+/**
+ * Финальный title страницы, пересобранный в сборке из-за коллизии
+ * (суффикс-различитель · время/площадка). Карта #seo-title-override лежит в
+ * HTML только у страниц-коллизий; обычные страницы её не имеют.
+ */
+let titleOverrideCache: { id: string; lang: string; title: string } | null | undefined;
+function readTitleOverride(): { id: string; lang: string; title: string } | null {
+  if (titleOverrideCache !== undefined) return titleOverrideCache;
+  titleOverrideCache = null;
+  const el = document.getElementById('seo-title-override');
+  if (el) {
+    try {
+      const raw = JSON.parse(el.textContent || '');
+      if (raw && typeof raw.id === 'string' && typeof raw.title === 'string') {
+        titleOverrideCache = { id: raw.id, lang: String(raw.lang || ''), title: raw.title };
+      }
+    } catch {
+      /* битый JSON — работаем по базовому правилу */
+    }
+  }
+  return titleOverrideCache;
 }
 
 interface HeadMeta {
@@ -1238,12 +1257,24 @@ export function applyEventMeta(ev: EventItem, categories?: Category[]): void {
       ? ev.start_date
       : nextOccurrenceDate(ev, todayIso());
   const occDate = useEn ? enDate(occIso) : ruDate(occIso);
-  const title = eventTitle(
+  const baseTitle = eventTitle(
     titleName,
     occDate,
     useEn ? enCity : city,
     useEn ? 'en' : 'ru',
+    // Короткая подпись города для длинного хвоста (titleCore.resolveTitleCity):
+    // RU — «Никосия» вместо «Никосия, Кипр», EN — уже короткое имя.
+    useEn ? enCity : cityCrumbLabel(ev.city, 'ru') || city,
   );
+  // Страница, у которой сборка пересобрала title из-за коллизии (время/площадка):
+  // берём ровно её текст, иначе React перетёр бы статику базовым заголовком.
+  const titleOverride = readTitleOverride();
+  const title =
+    titleOverride &&
+    titleOverride.lang === (useEn ? 'en' : 'ru') &&
+    titleOverride.id.toLowerCase() === String(ev.id).toLowerCase()
+      ? titleOverride.title
+      : baseTitle;
   // Текст, который видит посетитель этой версии (как localizedText):
   // греческий оригинал не показываем, если есть хоть один перевод.
   const text = useEn
