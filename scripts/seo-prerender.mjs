@@ -1851,6 +1851,25 @@ function stripCountryTail(text) {
   return String(text ?? '').replace(COUNTRY_TAIL_RE, '').trim();
 }
 
+/** ISO 3166-1 alpha-2 страна для addressCountry по поясу города карточки.
+ * Зачем: у 129 живых карточек (Бали 103, Нячанг 14, Дананг 12) поле `country`
+ * пустое (Кипр приходит текстом «cyprus» и закрыт веткой isCyprus), из-за чего
+ * Place.address печатался без addressCountry — неполный PostalAddress для Google.
+ * Пояс однозначно задаёт страну: Бали → ID, Вьетнам → VN. Готовый ISO-код из
+ * данных имеет приоритет над поясом, если он валиден. */
+const COUNTRY_BY_ZONE = new Map([
+  ['Asia/Makassar', 'ID'],
+  ['Asia/Ho_Chi_Minh', 'VN'],
+  ['Europe/Nicosia', 'CY'],
+]);
+
+export function isoCountryCode(city, raw) {
+  const clean = String(raw ?? '').trim();
+  const fromData = /^[A-Za-z]{2}$/.test(clean) ? clean.toUpperCase() : '';
+  const fromZone = COUNTRY_BY_ZONE.get(cityZone(String(city ?? ''))) || '';
+  return fromData || fromZone;
+}
+
 /** Показывать на EN-странице только EN-имя города, если RU-фрагмент адреса
  * перевести нечем: город распознан (cityCrumb), а в строке после замены
  * названий стран осталась кириллица. false — сохранять RU-фрагмент как есть. */
@@ -2017,7 +2036,7 @@ function eventJsonLd(ev, url, lang = 'ru', image = null, mode = 'active') {
   // («Gloria Gallery, Nicosia», а не «…, Cyprus»).
   const place = isCyprus ? stripCountryTail(placeRaw) : placeRaw;
   const country = typeof ev.country === 'string' ? ev.country.trim() : '';
-  const countryCode = isCyprus ? 'CY' : country;
+  const countryCode = isCyprus ? 'CY' : isoCountryCode(ev.city, country);
   const lat = Number(ev.lat);
   const lng = Number(ev.lng);
   // Как isValidCoords (src/lib/coords.ts): (0,0) и |lat|>90 / |lng|>180 — нет
