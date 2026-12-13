@@ -650,7 +650,11 @@ const TITLE_STOP_WORDS = new Set(
   yoga dance opera theatre theater ballet comedy movie film screening charity community
   edition presents preset hosted open free tickets ticket info more than just all new
   january february march april may june july august september october november december
-  monday tuesday wednesday thursday friday saturday sunday`
+  monday tuesday wednesday thursday friday saturday sunday
+  endless authentic play rocky strawberry land historic tree lighting island people
+  sewing soft program programme municipal municipality ceremony cinema cinemas award
+  conference gala grand international edition series episode biograph biographic drama
+  walk lighting celebration celebrations illuminated illumination`
     .split(/\s+/)
     .filter(Boolean),
 );
@@ -671,7 +675,21 @@ function titleVillageCandidates(title) {
     out.push(good[i]);
     if (good[i + 1]) out.push(`${good[i]} ${good[i + 1]}`);
   }
-  return [...new Set(out)];
+  // Топоним в названии почти всегда стоит ПОСЛЕ предлога места («… in Deryneia»,
+  // «… at Ktima Camelot»), а первые слоты бюджета съедали служебные слова:
+  // «Christmas Strawberry Land in Deryneia» тратил 4 попытки на Strawberry/
+  // Land, и настоящая деревня не пробовалась ни разу (замер 1514: 0 принятых
+  // при 3.8 запроса на карточку). Порядок: хвост после последнего предлога
+  // места — первым, дальше остальные кандидаты.
+  const tail = [];
+  const re = /(?:\bin\b|\bat\b|\bnear\b|\bfrom\b|\bof\b|\bto\b)\s+((?:[A-Z][A-Za-z'’-]{2,})(?:\s+[A-Z][A-Za-z'’-]{2,})*)/g;
+  let m;
+  while ((m = re.exec(String(title || ''))) !== null) {
+    for (const w of m[1].match(/[A-Za-z][A-Za-z'’-]{2,}/g) || []) {
+      if (out.includes(w) && !tail.includes(w)) tail.push(w);
+    }
+  }
+  return [...new Set([...tail, ...out])];
 }
 
 /**
@@ -694,9 +712,18 @@ function titleVillageAccept({ geo, token, city, distFromCityKm }) {
 }
 
 /** Ремонт пина по топониму из заголовка (адрес источника — только город). */
+// Бюджет Nominatim на этот страж: без него карточки с адресом уровня города
+// тратят до 4 запросов каждая (замер 1514: 3.8 на карточку, 51 из 82 карточек
+// с ASCII-кандидатами, т.е. ~190 бесполезных запросов за прогон при паузе 1.1 с
+// = +3.5 мин к шагу Кипра). Точные деревни почти всегда идут первыми после
+// предлога места, поэтому 20 попыток на прогон хватает.
+const TITLE_GEO_BUDGET = 20;
+let titleGeoLeft = TITLE_GEO_BUDGET;
 async function geocodeTitleVillage(title, city, center) {
   if (!center) return null;
   for (const token of titleVillageCandidates(title).slice(0, 4)) {
+    if (titleGeoLeft <= 0) return null;
+    titleGeoLeft--;
     const geo = await geocode(`${token}, Cyprus`);
     const dist = geo ? haversineKm(geo.lat, geo.lng, center.lat, center.lng) : 0;
     const ok = titleVillageAccept({ geo, token, city, distFromCityKm: dist });
@@ -1592,7 +1619,7 @@ async function main() {
   );
 }
 
-export { jsonLdEvents, canonBzPage, cnCoverBySlug, cnPhotosFor, geoQueryParts, placeFromDescription, geocodePlaceHint, countryFieldFallback, haversineKm, isCountryCentroid, isCoarsePin, cardAddress, titleVillageCandidates, titleVillageAccept };
+export { jsonLdEvents, canonBzPage, cnCoverBySlug, cnPhotosFor, geoQueryParts, placeFromDescription, geocodePlaceHint, countryFieldFallback, haversineKm, isCountryCentroid, isCoarsePin, cardAddress, titleVillageCandidates, titleVillageAccept, TITLE_GEO_BUDGET };
 
 // Модуль можно импортировать (скрипты проверки) — тогда сбор не запускается.
 const isDirectRun = /collect-cyprus\.mjs$/.test((process.argv[1] || '').replace(/\\/g, '/'));
