@@ -694,7 +694,9 @@ function titleVillageCandidates(title) {
 
 /**
  * Принять ли точку геокодера по топониму из заголовка.
- * Требуется: тип места — населённый пункт (place/village|hamlet|town|locality…),
+ * Требуется: тип места — населённый пункт (place/village|hamlet|town|locality…)
+ * ИЛИ административная единица деревни (boundary/administrative — у кипрских
+ * деревень OSM часто нет place-узла, зато есть граница с центром в самой деревне),
  * токен есть в display_name, округ точки совпадает с округом объявленного города,
  * сдвиг от центра города 3–60 км. Иначе null — пин остаётся прежним.
  */
@@ -703,8 +705,19 @@ function titleVillageAccept({ geo, token, city, distFromCityKm }) {
   const type = String(geo.type || '').toLowerCase();
   const cls = String(geo.cls || '').toLowerCase();
   const name = String(geo.name || '').toLowerCase();
-  if (cls !== 'place' || !VILLAGE_PLACE_TYPES.includes(type)) return null;
-  if (!name.includes(String(token).toLowerCase())) return null;
+  const tok = String(token).toLowerCase();
+  const isPlace = cls === 'place' && VILLAGE_PLACE_TYPES.includes(type);
+  // boundary/administrative — ВТОРОЙ законный вид деревни (замер 1516 на шести
+  // карточках класса 1511/1512): Kantou, Episkopi, Kolossi, Oroklini и Deryneia
+  // приходят именно так, точкой ровно в центре деревни (совпало с арбитром 1512
+  // до 7 знаков), а place/village есть только у Lofou. Без этой ветки страж 1513
+  // реально закрывал 1 деревню из 6.
+  const isAdmin = cls === 'boundary' && type === 'administrative';
+  if (!isPlace && !isAdmin) return null;
+  if (!name.includes(tok)) return null;
+  // У админ-единицы токен обязан быть в САМОМ имени объекта (первый компонент
+  // display_name): иначе «Kolossi» мог бы совпасть по району в хвосте строки.
+  if (isAdmin && !name.split(',')[0].includes(tok)) return null;
   const district = CITY_DISTRICT[city];
   if (!district || !name.includes(district)) return null;
   if (!(distFromCityKm >= 3 && distFromCityKm <= 60)) return null;
