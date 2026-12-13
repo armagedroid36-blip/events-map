@@ -8,7 +8,7 @@ import { extractPrice } from './price-llm.mjs';
 import { extractCategory } from './category-llm.mjs';
 import { isInternationalArtist } from './intl-llm.mjs';
 import { extractContacts as extractSharedContacts } from './contacts-regex.mjs';
-import { districtFor, districtForBali, districtCenter, OUT_OF_BALI } from './bali-districts.mjs';
+import { districtFor, districtForBali, districtCenter, BALI_DISTRICT_CENTERS, OUT_OF_BALI } from './bali-districts.mjs';
 import { buildVenueDistrictRegistry, districtForVenue } from './venue-district.mjs';
 import { stripInvisible } from './text-safe.mjs';
 import { cleanEndTime } from './end-time-guard.mjs';
@@ -449,6 +449,12 @@ async function main() {
       // Точных координат нет — ставим центр района: событие видно на карте,
       // а в карточке будет «место уточнить у организатора».
       const center = districtCenter(district);
+      // Корень класса «пин на центре острова» (запуск 1524): район из ленты, которого нет
+      // в BALI_DISTRICT_CENTERS, молча падал на центр острова (-8.4095,115.1889) — до 60 км мимо.
+      // Теперь такой пробел словаря видно в логе прогона.
+      if (Math.abs(center.lat - BALI_DISTRICT_CENTERS.bali.lat) < 1e-6 && Math.abs(center.lng - BALI_DISTRICT_CENTERS.bali.lng) < 1e-6) {
+        console.log(`  [район-неизвестен] «${district}» нет в BALI_DISTRICT_CENTERS — пин на центр острова (${title.slice(0, 40)})`);
+      }
       // Грубый пин источника (округлённый до градуса/десятых) — это «где-то на
       // острове», а не площадка: такое значение уводит карточку на 10–37 км.
       // Такой пин отбрасываем и ставим центр района (запуск 1508).
