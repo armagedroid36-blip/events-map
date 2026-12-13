@@ -43,3 +43,14 @@ export function usableBaliPin(lat, lng) {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
   return !isCoarsePin(lat, lng);
 }
+
+/**
+ * Пин ЛЮБОГО источника (карт-ссылка TG, лента, страница площадки): годится,
+ * только если он не грубый. Отличие от usableBaliPin — только в названии:
+ * географическую принадлежность тут тоже не проверяем, её решает сборщик.
+ */
+export function usableSourcePin(lat, lng) {
+  if (typeof lat !== 'number' || typeof lng !== 'number') return false;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+  return !isCoarsePin(lat, lng);
+}

@@ -18,6 +18,7 @@ import { cleanCardText } from './text-safe.mjs';
 import { extractContacts } from './contacts-regex.mjs';
 import { extractDateLLM } from './date-llm.mjs';
 import { findEventZone } from './city-zones.mjs';
+import { usableSourcePin } from './coarse-pin.mjs'; // грубый пин карт-ссылки — не площадка (1509)
 import { cleanCurrency } from './currency.mjs';
 
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
@@ -929,8 +930,15 @@ async function main() {
         if (mapLinks.length) {
           mapUrl = mapLinks[0];
           const geo = await resolveMap(mapUrl);
-          lat = geo.lat;
-          lng = geo.lng;
+          // Грубая точка карт-ссылки (12.24/109.19, «центр города» тегом) — это не
+          // площадка, а город: пин увёл бы карточку на километры в сторону. Такую
+          // точку отбрасываем, адрес оставляем — дальше решают геокодер/зона/фолбэк.
+          if (usableSourcePin(geo.lat, geo.lng)) {
+            lat = geo.lat;
+            lng = geo.lng;
+          } else if (geo.lat != null && geo.lng != null) {
+            console.log(`  [гео-грубый] карт-ссылка ${title.slice(0, 40)}: ${geo.lat},${geo.lng}`);
+          }
           address = geo.address || null;
         }
         // Адрес через LLM: понимает любой эмодзи (📍📌🗺️…) и просто упоминания места;
