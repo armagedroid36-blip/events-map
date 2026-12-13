@@ -17,6 +17,7 @@ import { recurrenceOf } from './bali-recurrence.mjs';
 import { cardAddressBali } from './bali-address.mjs';
 import { cleanCurrency } from './currency.mjs';
 import { usableImages } from './lib/image-usable.mjs';
+import { usableBaliPin } from './coarse-pin.mjs'; // грубый пин источника — не площадка (1508)
 
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
 const SERVICE_ROLE = process.env.SUPABASE_SERVICE_ROLE;
@@ -448,8 +449,17 @@ async function main() {
       // Точных координат нет — ставим центр района: событие видно на карте,
       // а в карточке будет «место уточнить у организатора».
       const center = districtCenter(district);
-      const lat = loc && loc.lat != null ? loc.lat : center.lat;
-      const lng = loc && loc.lng != null ? loc.lng : center.lng;
+      // Грубый пин источника (округлённый до градуса/десятых) — это «где-то на
+      // острове», а не площадка: такое значение уводит карточку на 10–37 км.
+      // Такой пин отбрасываем и ставим центр района (запуск 1508).
+      const srcPinOk = loc && loc.lat != null && loc.lng != null
+        ? usableBaliPin(Number(loc.lat), Number(loc.lng))
+        : false;
+      if (loc && loc.lat != null && loc.lng != null && !srcPinOk) {
+        console.log(`  [гео-грубый] пин источника ${loc.lat},${loc.lng} отброшен — центр района (${title.slice(0, 40)})`);
+      }
+      const lat = srcPinOk ? Number(loc.lat) : center.lat;
+      const lng = srcPinOk ? Number(loc.lng) : center.lng;
       // Сырой адрес источника — вход и для реестра площадок, и для санитайзера адреса.
       const rawAddress = (loc && loc.address) || place.title || null;
 
