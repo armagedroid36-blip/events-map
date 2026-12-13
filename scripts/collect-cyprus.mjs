@@ -589,6 +589,10 @@ async function geocode(query) {
           // display_name нужен, чтобы отличить «нашёл названное место» от
           // «вернул произвольную точку страны» (см. countryFieldFallback).
           name: String(data[0].display_name || data[0].name || ''),
+          // class/type нужны стражу «топоним из заголовка»: принимать только
+          // населённые пункты (place/village|hamlet|town), а не улицы и POI.
+          cls: String(data[0].class || ''),
+          type: String(data[0].type || ''),
         };
       }
     }
@@ -616,6 +620,90 @@ async function geocodePlaceHint(hint, city) {
   for (const q of queries) {
     const geo = await geocode(q.filter(Boolean).join(', '));
     if (geo && String(geo.name || '').toLowerCase().includes(tok.toLowerCase())) return geo;
+  }
+  return null;
+}
+
+// ===== Деревня в НАЗВАНИИ при адресе уровня города (класс 1511/1512) =====
+// Пин ставить по деревне/площадке, названной в заголовке, когда адрес источника —
+// только город: иначе геокодер получает «<город>, Cyprus» и событие в 8–18 км
+// (Kantou, Episkopi, Kolossi ×2, Lofou, Oroklini) стоит в центре города. Ремонт
+// статической таблицей id (08.10) класс не закрывает — новые карточки приходят с
+// тем же дефектом.
+const CITY_DISTRICT = {
+  Лимасол: 'limassol',
+  Ларнака: 'larnaca',
+  Никосия: 'nicosia',
+  Пафос: 'paphos',
+  Полис: 'paphos',
+  'Ая-Напа': 'famagusta',
+  Протарас: 'famagusta',
+  Паралимни: 'famagusta',
+  Фамагуста: 'famagusta',
+};
+const VILLAGE_PLACE_TYPES = ['village', 'hamlet', 'town', 'isolated_dwelling', 'locality', 'suburb', 'neighbourhood'];
+const TITLE_STOP_WORDS = new Set(
+  `the and for with from into your this that there here kids child children family families
+  festival party night live show music concert event events season opening closing special
+  christmas xmas halloween easter summer winter autumn spring weekend week daily every
+  village square beach sunset sunrise dinner lunch brunch market workshop tour trip camp
+  yoga dance opera theatre theater ballet comedy movie film screening charity community
+  edition presents preset hosted open free tickets ticket info more than just all new
+  january february march april may june july august september october november december
+  monday tuesday wednesday thursday friday saturday sunday`
+    .split(/\s+/)
+    .filter(Boolean),
+);
+
+/** Кандидаты-топонимы из заголовка: слова/два-три слова с заглавной буквы. */
+function titleVillageCandidates(title) {
+  const words = String(title || '').match(/[A-Za-z][A-Za-z'’-]{2,}/g) || [];
+  const good = [];
+  for (const w of words) {
+    const low = w.toLowerCase();
+    if (low.length < 4) continue;
+    if (TITLE_STOP_WORDS.has(low)) continue;
+    if (!/^[A-Z]/.test(w)) continue;
+    good.push(w);
+  }
+  const out = [];
+  for (let i = 0; i < good.length; i++) {
+    out.push(good[i]);
+    if (good[i + 1]) out.push(`${good[i]} ${good[i + 1]}`);
+  }
+  return [...new Set(out)];
+}
+
+/**
+ * Принять ли точку геокодера по топониму из заголовка.
+ * Требуется: тип места — населённый пункт (place/village|hamlet|town|locality…),
+ * токен есть в display_name, округ точки совпадает с округом объявленного города,
+ * сдвиг от центра города 3–60 км. Иначе null — пин остаётся прежним.
+ */
+function titleVillageAccept({ geo, token, city, distFromCityKm }) {
+  if (!geo || !token) return null;
+  const type = String(geo.type || '').toLowerCase();
+  const cls = String(geo.cls || '').toLowerCase();
+  const name = String(geo.name || '').toLowerCase();
+  if (cls !== 'place' || !VILLAGE_PLACE_TYPES.includes(type)) return null;
+  if (!name.includes(String(token).toLowerCase())) return null;
+  const district = CITY_DISTRICT[city];
+  if (!district || !name.includes(district)) return null;
+  if (!(distFromCityKm >= 3 && distFromCityKm <= 60)) return null;
+  return geo;
+}
+
+/** Ремонт пина по топониму из заголовка (адрес источника — только город). */
+async function geocodeTitleVillage(title, city, center) {
+  if (!center) return null;
+  for (const token of titleVillageCandidates(title).slice(0, 4)) {
+    const geo = await geocode(`${token}, Cyprus`);
+    const dist = geo ? haversineKm(geo.lat, geo.lng, center.lat, center.lng) : 0;
+    const ok = titleVillageAccept({ geo, token, city, distFromCityKm: dist });
+    if (ok) {
+      console.log(`  [пин по названию] «${token}» -> ${ok.lat.toFixed(4)},${ok.lng.toFixed(4)} (${ok.type}, ${dist.toFixed(1)} км от центра «${city}»)`);
+      return ok;
+    }
   }
   return null;
 }
@@ -753,6 +841,20 @@ async function buildRow(src) {
       }
     }
     if (!hintOk) {
+    // Адрес источника уровня города (площадки нет, улики улицы нет), а деревня/
+    // площадка названа в ЗАГОЛОВКЕ: геокодим топоним, иначе пин = центр города
+    // (класс 1511/1512: Kantou, Episkopi, Kolossi, Lofou, Oroklini в 8–18 км).
+    let titleOk = false;
+    if (!String(src.venue || '').trim() && !streetHint) {
+      const titleGeo = await geocodeTitleVillage(src.title, city, CY_CITIES[city] || null);
+      if (titleGeo) {
+        lat = titleGeo.lat;
+        lng = titleGeo.lng;
+        geoName = titleGeo.name || '';
+        titleOk = true;
+      }
+    }
+    if (!titleOk) {
     const geo = await geocode([...geoParts, 'Cyprus'].join(', '));
     if (geo) {
       lat = geo.lat;
@@ -765,6 +867,7 @@ async function buildRow(src) {
         lng = second.lng;
         geoName = second.name || '';
       }
+    }
     }
     }
   }
@@ -1489,7 +1592,7 @@ async function main() {
   );
 }
 
-export { jsonLdEvents, canonBzPage, cnCoverBySlug, cnPhotosFor, geoQueryParts, placeFromDescription, geocodePlaceHint, countryFieldFallback, haversineKm, isCountryCentroid, isCoarsePin, cardAddress };
+export { jsonLdEvents, canonBzPage, cnCoverBySlug, cnPhotosFor, geoQueryParts, placeFromDescription, geocodePlaceHint, countryFieldFallback, haversineKm, isCountryCentroid, isCoarsePin, cardAddress, titleVillageCandidates, titleVillageAccept };
 
 // Модуль можно импортировать (скрипты проверки) — тогда сбор не запускается.
 const isDirectRun = /collect-cyprus\.mjs$/.test((process.argv[1] || '').replace(/\\/g, '/'));
