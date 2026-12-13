@@ -41,6 +41,10 @@ const TARGETS = {
     quote: 'Nominatim «Lofou, Σύμπλεγμα Κοινοτήτων Κρασοχωρίων, Limassol District» 34.8159027,32.8754162' },
   '7d2b6b23': { token: 'Oroklini', city: 'Ларнака, Кипр', point: [34.9822755, 33.6558552], district: 'larnaca',
     quote: 'Nominatim «Oroklini, Δήμος Λάρνακας, Larnaca District» 34.9822755,33.6558552' },
+  // 1518: греческий топоним в названии — «Χριστούγεννα στο Δήμο Κουρίου» / RU «Рождество в муниципалитете Курион 2026»,
+  // пин ровно на центровой константе Лимассола. Арбитр — тот же «Kourio Municipality» = Episkopi (1512), сдвиг ~16 км.
+  '5dfa88e3': { token: 'Κουρίου', city: 'Лимасол, Кипр', point: [34.6704337, 32.9018553], district: 'limassol',
+    quote: 'Nominatim «Episkopi, Kourio Municipality, Limassol District» 34.6704337,32.9018553 (Kourio Municipality = Episkopi, 1512)' },
 };
 
 function km(a, b, c, d) {
@@ -70,7 +74,7 @@ for (const [prefix, t] of Object.entries(TARGETS)) {
   const center = CITY_CENTERS[t.city];
   if (!center) { fail('нет центровой константы города'); continue; }
   if (!String(card.city || '').includes(t.city.split(',')[0])) { fail(`city «${card.city}» не ${t.city}`); continue; }
-  if (!(String(card.title || '') + ' ' + String(card.address || '')).toLowerCase().includes(t.token.toLowerCase())) { fail('ни в названии, ни в адресе нет топонима'); continue; }
+  if (!(String(card.title || '') + ' ' + String(card.title_ru || '') + ' ' + String(card.address || '')).toLowerCase().includes(t.token.toLowerCase())) { fail('ни в названии, ни в адресе нет топонима'); continue; }
   const distCenter = km(card.lat, card.lng, center[0], center[1]);
   if (distCenter > FALLBACK_TOL_KM) { fail(`пин не на центровой константе (${distCenter.toFixed(2)} км)`); continue; }
   const [lat, lng] = CONTROL ? [center[0] + 0.9, center[1] + 0.9] : t.point;
@@ -80,9 +84,11 @@ for (const [prefix, t] of Object.entries(TARGETS)) {
   // арбитр обязан лежать в СВОЁМ округе: не дальше 45 км от центра города и не в другом округе
   const fromCenter = km(center[0], center[1], lat, lng);
   if (fromCenter > MAX_FROM_CENTER_KM) { fail(`точка арбитра в ${fromCenter.toFixed(1)} км от центра — не этот округ`); continue; }
-  // не живая (прошла и не повторяется) — не трогаем
-  const finished = card.end_date && card.end_date < today;
-  const live = !finished && (card.start_date >= today || (card.recurrence && Object.keys(card.recurrence).length));
+  // не живая (прошла и не повторяется) — не трогаем. ИДУЩЕЕ многодневное (старт в прошлом, конец в будущем)
+  // живое: гейт «start_date >= today» отбрасывал именно наш класс (5dfa88e3 старт 27.11, программа до января) — 1520.
+  const endIso = card.end_date || card.start_date;
+  const finished = endIso && endIso < today;
+  const live = !finished;
   if (!live) { fail(`не живая (start ${card.start_date})`); continue; }
   console.log(`PLAN ${prefix} «${card.title}»: ${card.lat},${card.lng} → ${lat},${lng} (сдвиг ${shift.toFixed(1)} км; ${t.quote})`);
   if (APPLY) {
