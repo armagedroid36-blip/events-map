@@ -558,6 +558,23 @@ export async function resolveMap(url) {
  *  ~0.01° от центра (геокодер «угадал» город по названию) — вариант не годится.
  *  Если ничего не нашлось — пробует поиск по НАЗВАНИЮ места (убирает стоп-слова:
  *  «кафе рядом с Океанус» → «Океанус Nha Trang»), затем словарь известных мест. */
+// Латинская «гигиена» запроса к Nominatim. Замер 1532: адрес карточки с
+// русскими токенами («…, Đà Nẵng 550000, Вьетнам» + город «Дананг» в суффиксе)
+// даёт на Nominatim ПУСТО у 4 из 4 реальных адресов, а без них тот же адрес
+// находит улицу (31 Phạm Cự Lượng → highway/residential, 3.8 км от центра).
+// Поэтому кириллические сегменты и слова-страны из запроса выбрасываем.
+export function latinAddr(s) {
+  if (!s) return '';
+  return String(s)
+    .replace(/вьетнам|vietnam|việt nam|индонезия|indonesia|кипр|cyprus|таиланд|thailand/gi, ' ')
+    .split(',')
+    .map((x) => x.trim())
+    .filter((x) => x && !/^[а-яёА-ЯЁ\s.\-/()0-9№]+$/.test(x))
+    .join(', ')
+    .replace(/,\s*,/g, ',')
+    .replace(/^[\s,]+|[\s,]+$/g, '');
+}
+
 async function geocode(address, city, country, rejectNear) {
   if (!address) return null;
   // Мусор из Google-ссылок («..., street, ...») ломает поиск Nominatim
@@ -586,6 +603,18 @@ async function geocode(address, city, country, rejectNear) {
       if (r) return r;
     }
   }
+  // 1b) Латинская форма адреса без кириллицы и стран — с countrycodes.
+  //     Замер 1532: именно этот путь находит улицу там, где полный запрос пуст.
+  const cc = /^[a-z]{2}$/i.test(country || '') ? country.toLowerCase() : null;
+  for (const v of variants) {
+    const lv = latinAddr(v);
+    if (!lv || lv === v) continue;
+    const r = await nominatim(lv, rejectNear, cc);
+    if (r) {
+      console.log(`[гео-латиница] «${lv.slice(0, 70)}» → ${r.lat},${r.lng}`);
+      return r;
+    }
+  }
   // 2) Поиск по названию: «кафе рядом с Океанус (север)» → «Океанус Nha Trang»
   const nameWords = address
     .replace(/[()]/g, ' ')
@@ -602,10 +631,10 @@ async function geocode(address, city, country, rejectNear) {
 }
 
 /** Один запрос к Nominatim с отбраковкой «угадал центр города» */
-async function nominatim(query, rejectNear) {
+async function nominatim(query, rejectNear, cc = null) {
   try {
     const q = encodeURIComponent(query);
-    const res = await fetch(`https://nominatim.openstreetmap.org/search?q=${q}&format=json&limit=1`, {
+    const res = await fetch(`https://nominatim.openstreetmap.org/search?q=${q}&format=json&limit=1${cc ? `&countrycodes=${cc}` : ''}`, {
       headers: { 'User-Agent': GEO_UA, Accept: 'application/json', 'Accept-Language': 'en' },
     });
     if (!res.ok) return null;
