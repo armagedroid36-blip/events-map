@@ -188,6 +188,13 @@ if [ -f "$REPO_NATIVE/scripts/dot-1475-overnight-enddate-fix.mjs" ]; then
   APPLY=1 node --env-file=.env "$REPO_NATIVE/scripts/dot-1475-overnight-enddate-fix.mjs" || echo "ночной конец 1475: скрипт вернул ошибку, смотри вывод выше"
 fi
 
+# 1512: пин на центровой константе города, а событие — в деревне из названия/адреса
+#       (Kantou, Episkopi, Kolossi x2, Lofou — Лимасол; Oroklini — Ларнака). Арбитр Nominatim.
+if [ -f "$REPO_NATIVE/scripts/dot-1512-village-pin-fix.mjs" ]; then
+  echo "--- пины деревень с центра города (dot-1512-village-pin-fix.mjs)"
+  APPLY=1 node --env-file=.env "$REPO_NATIVE/scripts/dot-1512-village-pin-fix.mjs" || echo "пины деревень 1512: скрипт вернул ошибку, смотри вывод выше"
+fi
+
 PAT=$(printf "protocol=https\nhost=github.com\n\n" | git credential fill | grep '^password=' | cut -d= -f2-)
 api="https://api.github.com/repos/armagedroid36-blip/events-map"
 for wf in collect-events.yml rebuild-pages.yml; do
