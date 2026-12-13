@@ -1189,7 +1189,11 @@ async function bzVenueGeo(html, pageUrl = '') {
     const page = await fetchPartial(`https://cyprus.bz/ru/venue/${slug}`, 25000);
     const lat = Number((page.match(/"latitude"\s*:\s*(-?\d+(?:\.\d+)?)/) || [])[1]);
     const lng = Number((page.match(/"longitude"\s*:\s*(-?\d+(?:\.\d+)?)/) || [])[1]);
-    if (cyBboxOk(lat, lng)) out = { lat, lng };
+    // Питфол 13.12.2026: страница площадки bz иногда отдаёт ЗАГЛУШКУ `latitude: 35, longitude: 33`
+    // (проверено живьём на /venue/sacred-garden-cyprus при верном адресе «10, Beach Walking St,
+    // Pyrgos, Limassol») — грубая точка проходит cyBboxOk и уводит пин в поле за 37 км
+    // (карточка 1c7bf184 «Woofer Weekend — издание Dayborn»). Грубые пины отбрасываем как и в buildCard.
+    if (cyBboxOk(lat, lng) && !isCoarsePin(lat, lng)) out = { lat, lng };
   } catch (e) {
     console.error(`  Cyprus.BZ площадка ${slug}: ${e.message}`);
   }
