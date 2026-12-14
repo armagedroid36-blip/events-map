@@ -575,6 +575,20 @@ export function latinAddr(s) {
     .replace(/^[\s,]+|[\s,]+$/g, '');
 }
 
+// Короткая «уличная» форма адреса для Nominatim. Замер 1534: полный адрес с
+// пригородом/кварталом и названием заведения даёт ПУСТО у 5 из 5 карточек
+// Нячанга («CCCP COFFEE HỒNG BÀNG, 112 Đ. Hồng Bàng, Tân Tiến, Nha Trang»),
+// а сегмент «номер дома + улица» ВМЕСТЕ с городом находит улицу
+// («112 Đ. Hồng Bàng, Нячанг» → Hong Bang Street, 12.24077,109.18943).
+// Город обязателен: без него «112 Đ. Hồng Bàng» уезжает в Хошимин (10.75,106.65).
+export function streetQuery(address, city) {
+  if (!address || !city) return '';
+  const segs = latinAddr(address).split(',').map((s) => s.trim()).filter(Boolean);
+  const street = segs.find((s) => /^\d+[A-Za-z0-9/-]*\s+[A-Za-zĐ]/.test(s));
+  if (!street) return '';
+  return `${street}, ${city}`;
+}
+
 async function geocode(address, city, country, rejectNear) {
   if (!address) return null;
   // Мусор из Google-ссылок («..., street, ...») ломает поиск Nominatim
@@ -612,6 +626,16 @@ async function geocode(address, city, country, rejectNear) {
     const r = await nominatim(lv, rejectNear, cc);
     if (r) {
       console.log(`[гео-латиница] «${lv.slice(0, 70)}» → ${r.lat},${r.lng}`);
+      return r;
+    }
+  }
+  // 1c) Короткая улично-городская форма: «номер дома + улица, город». Замер 1534:
+  //     полный адрес с кварталом/заведением пуст у 5/5, эта форма находит улицу.
+  const sq = streetQuery(address, city);
+  if (sq) {
+    const r = await nominatim(sq, rejectNear, cc);
+    if (r) {
+      console.log(`[гео-улица] «${sq.slice(0, 70)}» → ${r.lat},${r.lng}`);
       return r;
     }
   }
