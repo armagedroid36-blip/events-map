@@ -116,7 +116,6 @@ import * as liveDupe from './live-dupe-key.mjs';
 import {
   eventTitleCore,
   dedupeTitleKey,
-  resolveTitleCity,
   assignUniqueTitles,
   venueShort,
 } from '../src/lib/titleCore.mjs';
@@ -1313,6 +1312,37 @@ function enDate(iso) {
   return month ? `${month} ${Number(d)}, ${y}` : iso;
 }
 
+// Короткие месяцы — ТОЛЬКО для title: дата сжимается, чтобы название события
+// влезло целиком (каскад в src/lib/titleCore.mjs). Description, крошки,
+// JSON-LD и видимый текст продолжают печатать полную дату.
+const RU_MONTHS_SHORT = [
+  'янв', 'фев', 'мар', 'апр', 'май', 'июн',
+  'июл', 'авг', 'сен', 'окт', 'ноя', 'дек',
+];
+
+const EN_MONTHS_SHORT = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+
+/** «2026-09-05» → «5 сен 2026» (короткая форма для title, год обязателен) */
+function ruDateShort(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? '');
+  if (!m) return iso;
+  const [, y, mo, d] = m;
+  const month = RU_MONTHS_SHORT[Number(mo) - 1];
+  return month ? `${Number(d)} ${month} ${y}` : iso;
+}
+
+/** «2026-09-05» → «Sep 5, 2026» (короткая форма для title, год обязателен) */
+function enDateShort(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? '');
+  if (!m) return iso;
+  const [, y, mo, d] = m;
+  const month = EN_MONTHS_SHORT[Number(mo) - 1];
+  return month ? `${month} ${Number(d)}, ${y}` : iso;
+}
+
 /** Дата+время на языке страницы: «5 сентября 2026, 17:00» / «September 5, 2026, 5:00 PM» */
 function localizedDateTime(iso, time, lang) {
   const date = lang === 'en' ? enDate(iso) : ruDate(iso);
@@ -1575,22 +1605,20 @@ function orgSeoDescription(name, bio, lang = 'ru') {
   return trimToMax(text, ORG_DESC_MAX);
 }
 
-/** Заголовок событийной страницы: дата и город присутствуют ВСЕГДА, обрезается
- * только название. snippet() режет строку с конца, поэтому собрать
- * «название — дата · город» и отдать в snippet(…, 65) нельзя: длинное название
- * съедало сначала город, потом дату (713 страниц без года, пары RU/EN одного
- * события с идентичным заголовком). Бюджет названия считается от хвоста:
- * 65 − хвост − « — » − запас на многоточие. Дата и город не режутся никогда,
- * даже если название придётся сжать до MIN_NAME знаков. */
-const EVENT_TITLE_MAX = 65;
-const EVENT_TITLE_MIN_NAME = 20;
+/** Заголовок событийной страницы: НАЗВАНИЕ сохраняется целиком, пока влезает в
+ * 65 знаков; сжимается хвост — сначала дата (короткая форма), потом город, и
+ * только последним режется название. snippet() режет строку с конца, поэтому
+ * собрать «название — дата · город» и отдать в snippet(…, 65) нельзя: длинное
+ * название съедало сначала город, потом дату (713 страниц без года, пары RU/EN
+ * одного события с идентичным заголовком). Каскад — в общем модуле
+ * src/lib/titleCore.mjs: тот же расчёт делает SPA (src/lib/seo.ts). */
 
-function eventTitle(name, date, city, lang = 'ru', cityShort = '') {
+function eventTitle(name, date, city, lang = 'ru', cityShort = '', dateShort = '') {
   // Формула — в общем модуле (src/lib/titleCore.mjs): тот же расчёт делает SPA,
   // иначе head статики и DOM после гидратации расходятся. Здесь только чистка
   // исходного названия (сущности/теги) — она у статики и SPA своя.
   const cleanName = cleanText(name) || (lang === 'en' ? 'Event' : 'Событие');
-  return eventTitleCore(cleanName, date, city, lang, cityShort);
+  return eventTitleCore(cleanName, date, city, lang, cityShort, dateShort);
 }
 
 /**
@@ -5059,8 +5087,10 @@ function eventPageMetaFor(ev, lang, opts) {
       enText,
       category,
     );
+    const archiveIso = archiveDateIso(ev);
     const titleEn =
-      eventTitle(nameEn, enDate(archiveDateIso(ev)), cityEn, 'en') || 'Event';
+      eventTitle(nameEn, enDate(archiveIso), cityEn, 'en', cityEn, enDateShort(archiveIso)) ||
+      'Event';
     return {
       lang: 'en',
       title: titleEn,
@@ -5085,11 +5115,20 @@ function eventPageMetaFor(ev, lang, opts) {
   // греческих афиш Кипра в <title> и описании стоял греческий текст.
   const nameRu = ev.title_ru || (ev.source_lang === 'en' ? ev.title : ev.title_en) || ev.title;
   const cityRu = typeof ev.city === 'string' ? ev.city.trim() : '';
-  // Короткая подпись города — только когда на название остаётся меньше 40
-  // знаков (см. eventTitle): у «Печату (Улувату), Bali» хвост съедал
-  // различитель в названии. Формула выбора — в общем модуле.
+  // Короткая подпись города — шаг 3 каскада (см. eventTitle): у «Печату
+  // (Улувату), Bali» длинный город съедал различитель в названии. Формула
+  // выбора — в общем модуле.
   const cityRuShort = cityCrumb(cityRu)?.name || cityRu;
-  const title = eventTitle(nameRu, ruDate(archiveDateIso(ev)), cityRu, 'ru', cityRuShort) || 'Событие';
+  const archiveRuIso = archiveDateIso(ev);
+  const title =
+    eventTitle(
+      nameRu,
+      ruDate(archiveRuIso),
+      cityRu,
+      'ru',
+      cityRuShort,
+      ruDateShort(archiveRuIso),
+    ) || 'Событие';
   const ruText =
     ev.description_ru || (ev.source_lang === 'ru' ? ev.description : ev.description_en) || ev.description || '';
   // Нет своего текста — фактовое описание (см. eventDescriptionRu)
@@ -8867,7 +8906,8 @@ async function main() {
     // переведён (правило одно на обе версии).
     const nameRu = ev.title_ru || (ev.source_lang === 'en' ? ev.title : ev.title_en) || ev.title;
     const cityRuShort = cityCrumb(city)?.name || city;
-    const title = eventTitle(nameRu, ruDate(occRu), city, 'ru', cityRuShort) || 'Событие';
+    const title =
+      eventTitle(nameRu, ruDate(occRu), city, 'ru', cityRuShort, ruDateShort(occRu)) || 'Событие';
     // Текст, который видит русскоязычный посетитель (html lang="ru"),
     // как localizedText(description, description_ru, …): перевод или оригинал
     const ruText =
@@ -8920,7 +8960,9 @@ async function main() {
       title,
       name: cleanText(nameRu),
       date: ruDate(occRu),
-      city: resolveTitleCity(ruDate(occRu), city, cityRuShort),
+      city: city || '',
+      cityShort: cityRuShort,
+      dateShort: ruDateShort(occRu),
       time: ev.start_time ? String(ev.start_time).slice(0, 5) : '',
       venue: ev.address || '',
       path,
@@ -8948,7 +8990,8 @@ async function main() {
       );
       // Дата ближайшего вхождения — в EN title/og:title (та же логика, что в RU)
       const occEn = occurrence(ev);
-      const titleEn = eventTitle(nameEn, enDate(occEn), cityEn, 'en') || 'Event';
+      const titleEn =
+        eventTitle(nameEn, enDate(occEn), cityEn, 'en', cityEn, enDateShort(occEn)) || 'Event';
       const similarEn = similarItems(ev, 'en', similarGroups, sibs);
       if (similarEn.length) similarEnPages += 1;
       const metaEn = {
@@ -8978,6 +9021,8 @@ async function main() {
         name: cleanText(nameEn),
         date: enDate(occEn),
         city: cityEn || '',
+        cityShort: cityEn || '',
+        dateShort: enDateShort(occEn),
         time: ev.start_time ? String(ev.start_time).slice(0, 5) : '',
         venue: ev.address || '',
         path: enPath,
@@ -9116,7 +9161,9 @@ async function main() {
         title: metaRu.title,
         name: cleanText(nameRuArchive),
         date: ruDate(archiveDateIso(ev)),
-        city: resolveTitleCity(ruDate(archiveDateIso(ev)), cityRuRaw, cityRuShort),
+        city: cityRuRaw || '',
+        cityShort: cityRuShort,
+        dateShort: ruDateShort(archiveDateIso(ev)),
         time: ev.start_time ? String(ev.start_time).slice(0, 5) : '',
         venue: ev.address || '',
         path,
@@ -9159,6 +9206,8 @@ async function main() {
           name: cleanText(nameEnArchive),
           date: enDate(archiveDateIso(ev)),
           city: cityEnArchive,
+          cityShort: cityEnArchive,
+          dateShort: enDateShort(archiveDateIso(ev)),
           time: ev.start_time ? String(ev.start_time).slice(0, 5) : '',
           venue: ev.address || '',
           path: enPath,

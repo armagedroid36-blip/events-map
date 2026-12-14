@@ -59,10 +59,11 @@ export function dedupeTitleKey(value) {
 }
 
 /**
- * Город в хвосте title: если на название остаётся меньше 40 знаков, берём
- * короткую подпись города («Бали» вместо «Печату (Улувату), Bali»), иначе
- * различитель в названии отрезался бы вместе с многоточием.
- * Дата и город не режутся никогда — сжимается только название.
+ * Город в хвосте title для ПРЕЖНЕЙ формулы (когда dateShort пуст): если на
+ * название остаётся меньше 40 знаков, берём короткую подпись города («Бали»
+ * вместо «Печату (Улувату), Bali»). Нужна только ветке обратной совместимости:
+ * при переданной короткой дате работает каскад eventTitleCore, где город
+ * сокращается отдельным шагом. Название при этом режется последним.
  */
 export function resolveTitleCity(date, city, cityShort) {
   const tail = [date, city].filter(Boolean).join(' · ');
@@ -72,31 +73,94 @@ export function resolveTitleCity(date, city, cityShort) {
   return city;
 }
 
-/** Заголовок «название — дата · город» с бюджетом названия от хвоста. */
-export function eventTitleCore(name, date, city, lang = 'ru', cityShort = '') {
+/** Хвосты title по каскаду: полная дата · город → короткая дата · город →
+ *  короткая дата · короткий город → короткая дата без города. */
+function tailCandidates(date, city, cityShort, dateShort) {
+  const out = [];
+  const push = (d, c) => {
+    const tail = [d, c].filter(Boolean).join(' · ');
+    if (tail && !out.includes(tail)) out.push(tail);
+  };
+  push(date, city);
+  push(dateShort, city);
+  push(dateShort, cityShort);
+  push(dateShort, '');
+  return out;
+}
+
+/**
+ * Заголовок «название — хвост».
+ *
+ * При переданной короткой дате (dateShort) работает каскад: название
+ * сохраняется ЦЕЛИКОМ, пока влезает в EVENT_TITLE_MAX, а сжимается хвост —
+ * сначала дата, потом город, и только на последнем шаге название. Порядок:
+ *   1) полная дата · город;
+ *   2) короткая дата · город;
+ *   3) короткая дата · короткий город (cityShort);
+ *   4) короткая дата без города (город остаётся в description/крошке/JSON-LD);
+ *   5) название режется до бюджета max(MIN_NAME, 65 − хвост − 4) при короткой
+ *      дате без города.
+ * Без dateShort результат прежний, байт-в-байт (обратная совместимость).
+ */
+export function eventTitleCore(name, date, city, lang = 'ru', cityShort = '', dateShort = '') {
   const cleanName =
     String(name ?? '').replace(/\s+/g, ' ').trim() || (lang === 'en' ? 'Event' : 'Событие');
-  const cityUsed = resolveTitleCity(date, city, cityShort);
-  const tail = [date, cityUsed].filter(Boolean).join(' · ');
-  if (!tail) return snippetCore(cleanName, EVENT_TITLE_MAX);
+  if (!dateShort) {
+    const cityUsed = resolveTitleCity(date, city, cityShort);
+    const tail = [date, cityUsed].filter(Boolean).join(' · ');
+    if (!tail) return snippetCore(cleanName, EVENT_TITLE_MAX);
+    const budget = Math.max(EVENT_TITLE_MIN_NAME, EVENT_TITLE_MAX - tail.length - 4);
+    return `${snippetCore(cleanName, budget)} — ${tail}`;
+  }
+  for (const tail of tailCandidates(date, city, cityShort, dateShort)) {
+    if (cleanName.length + 3 + tail.length <= EVENT_TITLE_MAX) return `${cleanName} — ${tail}`;
+  }
+  const tail = dateShort;
   const budget = Math.max(EVENT_TITLE_MIN_NAME, EVENT_TITLE_MAX - tail.length - 4);
   return `${snippetCore(cleanName, budget)} — ${tail}`;
 }
 
 /**
- * Title для страницы, попавшей в коллизию: тот же хвост плюс суффикс
- * (« · 16:30», « · Attikon»), название подрезается так, чтобы итог не выше
- * EVENT_TITLE_HARD_MAX (70) вместе с многоточием.
+ * Title для страницы, попавшей в коллизию: та же логика (при dateShort —
+ * тем же каскадом), плюс суффикс (« · 16:30», « · Attikon»), а название
+ * подрезается так, чтобы итог не выше EVENT_TITLE_HARD_MAX (70).
  */
-export function eventTitleWithSuffix(name, date, city, suffix, lang = 'ru') {
+export function eventTitleWithSuffix(
+  name,
+  date,
+  city,
+  suffix,
+  lang = 'ru',
+  cityShort = '',
+  dateShort = '',
+) {
   const cleanName =
     String(name ?? '').replace(/\s+/g, ' ').trim() || (lang === 'en' ? 'Event' : 'Событие');
-  const tail = [date, city].filter(Boolean).join(' · ');
   const rawSuf = String(suffix ?? '');
-  if (!tail) return snippetCore(`${cleanName}${rawSuf}`, EVENT_TITLE_HARD_MAX);
-  // Суффикс тоже подчиняется потолку: название не может уйти ниже минимума.
-  const maxSuffix = Math.max(0, EVENT_TITLE_HARD_MAX - tail.length - 3 - EVENT_TITLE_MIN_NAME - 1);
+  if (!dateShort) {
+    const tail = [date, city].filter(Boolean).join(' · ');
+    if (!tail) return snippetCore(`${cleanName}${rawSuf}`, EVENT_TITLE_HARD_MAX);
+    // Суффикс тоже подчиняется потолку: название не может уйти ниже минимума.
+    const maxSuffix = Math.max(0, EVENT_TITLE_HARD_MAX - tail.length - 3 - EVENT_TITLE_MIN_NAME - 1);
+    const suf = rawSuf.length > maxSuffix ? rawSuf.slice(0, maxSuffix) : rawSuf;
+    const budget = Math.max(
+      EVENT_TITLE_MIN_NAME,
+      EVENT_TITLE_HARD_MAX - tail.length - suf.length - 4,
+    );
+    return `${snippetCore(cleanName, budget)} — ${tail}${suf}`;
+  }
+  const tails = tailCandidates(date, city, cityShort, dateShort);
+  const maxSuffix = Math.max(
+    0,
+    EVENT_TITLE_HARD_MAX - dateShort.length - 3 - EVENT_TITLE_MIN_NAME - 1,
+  );
   const suf = rawSuf.length > maxSuffix ? rawSuf.slice(0, maxSuffix) : rawSuf;
+  for (const tail of tails) {
+    if (cleanName.length + 3 + tail.length + suf.length <= EVENT_TITLE_HARD_MAX) {
+      return `${cleanName} — ${tail}${suf}`;
+    }
+  }
+  const tail = dateShort;
   const budget = Math.max(
     EVENT_TITLE_MIN_NAME,
     EVENT_TITLE_HARD_MAX - tail.length - suf.length - 4,
@@ -139,7 +203,11 @@ function distinctWord(names) {
 /**
  * Пост-проход уникальности title.
  *
- * records: [{ id, lang, name, date, city, time, venue, title, indexable, meta }]
+ * records: [{ id, lang, name, date, dateShort, city, cityShort?, time, venue,
+ *            title, indexable, meta }]
+ * dateShort — короткая дата («5 сен 2026» / «Sep 5, 2026»): при ней и обычный
+ * title, и суффикс-страницы строятся каскадом eventTitleCore. Пустая — прежнее
+ * поведение.
  * Меняет record.title у страниц, попавших в коллизию, и возвращает их список.
  * Первая страница группы (меньший id) остаётся с обычным title — суффикс
  * получают только остальные, чтобы 3 000+ заголовков не менялись.
@@ -154,7 +222,15 @@ export function assignUniqueTitles(records) {
   const seen = new Set();
 
   const applySuffix = (rec, suffix) => {
-    rec.title = eventTitleWithSuffix(rec.name, rec.date, rec.city, suffix, rec.lang);
+    rec.title = eventTitleWithSuffix(
+      rec.name,
+      rec.date,
+      rec.city,
+      suffix,
+      rec.lang,
+      rec.cityShort || '',
+      rec.dateShort || '',
+    );
     rec.titleSuffix = suffix;
     if (!seen.has(rec)) {
       seen.add(rec);
@@ -189,7 +265,15 @@ export function assignUniqueTitles(records) {
         for (const tier of tiers) {
           const s = tier(r);
           if (!s) continue;
-          const candidate = eventTitleWithSuffix(r.name, r.date, r.city, s, r.lang);
+          const candidate = eventTitleWithSuffix(
+            r.name,
+            r.date,
+            r.city,
+            s,
+            r.lang,
+            r.cityShort || '',
+            r.dateShort || '',
+          );
           if (candidate !== r.title && candidate.length <= EVENT_TITLE_HARD_MAX) {
             suffix = s;
             break;

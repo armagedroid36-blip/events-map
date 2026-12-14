@@ -11,6 +11,7 @@ export function eventTitleCore(
   city: string,
   lang?: 'ru' | 'en',
   cityShort?: string,
+  dateShort?: string,
 ): string;
 export function eventTitleWithSuffix(
   name: string | null | undefined,
@@ -18,6 +19,8 @@ export function eventTitleWithSuffix(
   city: string,
   suffix: string,
   lang?: 'ru' | 'en',
+  cityShort?: string,
+  dateShort?: string,
 ): string;
 export function venueShort(address: string | null | undefined): string;
 export function assignUniqueTitles<T extends {
@@ -26,6 +29,8 @@ export function assignUniqueTitles<T extends {
   name: string;
   date: string;
   city: string;
+  cityShort?: string;
+  dateShort?: string;
   time?: string;
   venue?: string;
   title: string;

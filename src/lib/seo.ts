@@ -196,6 +196,33 @@ export function enDate(iso: string | null | undefined): string {
   return month ? `${month} ${Number(m[3])}, ${m[1]}` : (iso ?? '');
 }
 
+/** Короткие месяцы — только для title: дата сжимается, чтобы название влезло
+ *  целиком (каскад в titleCore). Description/крошки/JSON-LD остаются на полной. */
+const RU_MONTHS_SHORT = [
+  'янв', 'фев', 'мар', 'апр', 'май', 'июн',
+  'июл', 'авг', 'сен', 'окт', 'ноя', 'дек',
+];
+const EN_MONTHS_SHORT = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+
+/** «2026-09-05» → «5 сен 2026» (короткая форма для title, год обязателен) */
+export function ruDateShort(iso: string | null | undefined): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? '');
+  if (!m) return iso ?? '';
+  const month = RU_MONTHS_SHORT[Number(m[2]) - 1];
+  return month ? `${Number(m[3])} ${month} ${m[1]}` : (iso ?? '');
+}
+
+/** «2026-09-05» → «Sep 5, 2026» (короткая форма для title, год обязателен) */
+export function enDateShort(iso: string | null | undefined): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? '');
+  if (!m) return iso ?? '';
+  const month = EN_MONTHS_SHORT[Number(m[2]) - 1];
+  return month ? `${month} ${Number(m[3])}, ${m[1]}` : (iso ?? '');
+}
+
 /** Дата на языке интерфейса (страницы): для публичных страниц язык = из URL */
 export function lDate(iso: string | null | undefined, lang: 'ru' | 'en'): string {
   return lang === 'en' ? enDate(iso) : ruDate(iso);
@@ -228,23 +255,24 @@ function snippet(text: string | null | undefined, max: number): string {
   return `${head}…`;
 }
 
-/** Заголовок событийной страницы: дата и город присутствуют ВСЕГДА, обрезается
- * только название. Формула — в общем модуле titleCore.mjs (тот же расчёт в
- * seo-prerender.mjs): бюджет считается от хвоста, при длинном городе берётся
- * короткая подпись. Дата и город не режутся никогда. */
+/** Заголовок событийной страницы: название сохраняется ЦЕЛИКОМ, пока влезает
+ *  в 65 знаков, и сжимается хвост — сначала дата (короткая форма), потом город,
+ *  и только последним режется название. Формула — в общем модуле titleCore.mjs
+ *  (тот же каскад в seo-prerender.mjs). dateShort пуст → прежнее поведение. */
 function eventTitle(
   name: string | null | undefined,
   date: string,
   city: string,
   lang: 'ru' | 'en' = 'ru',
   cityShort = '',
+  dateShort = '',
 ): string {
   const cleanName =
     String(name ?? '')
       .replace(/<[^>]*>/g, ' ')
       .replace(/\s+/g, ' ')
       .trim() || (lang === 'en' ? 'Event' : 'Событие');
-  return eventTitleCore(cleanName, date, city, lang, cityShort);
+  return eventTitleCore(cleanName, date, city, lang, cityShort, dateShort);
 }
 
 /**
@@ -1257,14 +1285,17 @@ export function applyEventMeta(ev: EventItem, categories?: Category[]): void {
       ? ev.start_date
       : nextOccurrenceDate(ev, todayIso());
   const occDate = useEn ? enDate(occIso) : ruDate(occIso);
+  const occDateShort = useEn ? enDateShort(occIso) : ruDateShort(occIso);
   const baseTitle = eventTitle(
     titleName,
     occDate,
     useEn ? enCity : city,
     useEn ? 'en' : 'ru',
-    // Короткая подпись города для длинного хвоста (titleCore.resolveTitleCity):
+    // Короткая подпись города для шага 3 каскада (titleCore.eventTitleCore):
     // RU — «Никосия» вместо «Никосия, Кипр», EN — уже короткое имя.
     useEn ? enCity : cityCrumbLabel(ev.city, 'ru') || city,
+    // Короткая дата — только для title: дата сжимается раньше города.
+    occDateShort,
   );
   // Страница, у которой сборка пересобрала title из-за коллизии (время/площадка):
   // берём ровно её текст, иначе React перетёр бы статику базовым заголовком.
