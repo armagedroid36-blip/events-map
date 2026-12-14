@@ -581,10 +581,34 @@ export function latinAddr(s) {
 // а сегмент «номер дома + улица» ВМЕСТЕ с городом находит улицу
 // («112 Đ. Hồng Bàng, Нячанг» → Hong Bang Street, 12.24077,109.18943).
 // Город обязателен: без него «112 Đ. Hồng Bàng» уезжает в Хошимин (10.75,106.65).
+// Служебные «улицы» из TG-постов: «1st floor», «2 bedrooms», «3 этаж» — это не адрес,
+// Nominatim на них отдаёт центр города (замер 1536: «1st floor, Дананг» → 1.17 км).
+const STREET_JUNK = /^(?:floor|floors|storey|apt|apartment|room|rooms|block|building|suite|office|villa|house|bedroom|bedrooms|этаж|квартир[аы]|офис|дом|блок|корпус)\b/i;
+
+/** Расстояние по прямой, км (для гейта «улица из другого города в 20 км») */
+export function kmBetween(a, b) {
+  const R = 6371;
+  const rad = (x) => (x * Math.PI) / 180;
+  const dLat = rad(b.lat - a.lat);
+  const dLng = rad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+// Порог «улица принадлежит городу карточки». Замер 1536 (Дананг, живой Nominatim,
+// 22 уличных адреса): 8 названий улиц существуют и в Хойане/Бантхаче, и Nominatim отдаёт
+// точку в 22–60 км от центра Дананга ⇒ пин уезжал в чужой город. Внутри города все
+// принятые точки легли в 0.8–5.4 км, поэтому 12 км отделяет их без риска.
+export const STREET_MAX_KM = 12;
+
 export function streetQuery(address, city) {
   if (!address || !city) return '';
   const segs = latinAddr(address).split(',').map((s) => s.trim()).filter(Boolean);
-  const street = segs.find((s) => /^\d+[A-Za-z0-9/-]*\s+[A-Za-zĐ]/.test(s));
+  const street = segs.find((s) => {
+    if (!/^\d+[A-Za-z0-9/-]*\s+[A-Za-zĐ]/.test(s)) return false;
+    const rest = s.replace(/^\d+[A-Za-z0-9/-]*\s+/, '');
+    return !STREET_JUNK.test(rest) && (rest.match(/\p{L}/gu) || []).length >= 3;
+  });
   if (!street) return '';
   return `${street}, ${city}`;
 }
@@ -631,10 +655,14 @@ async function geocode(address, city, country, rejectNear) {
   }
   // 1c) Короткая улично-городская форма: «номер дома + улица, город». Замер 1534:
   //     полный адрес с кварталом/заведением пуст у 5/5, эта форма находит улицу.
+  //     Гейт 1536: название улицы бывает и в соседнем городе (Хойан в 22 км) — такую
+  //     точку не берём, иначе пин уезжает за город; дальше работает зона/центр.
   const sq = streetQuery(address, city);
   if (sq) {
     const r = await nominatim(sq, rejectNear, cc);
-    if (r) {
+    if (r && rejectNear && kmBetween(r, rejectNear) > STREET_MAX_KM) {
+      console.log(`[гео-улица-далеко] «${sq.slice(0, 60)}» → ${kmBetween(r, rejectNear).toFixed(1)} км, отброшено`);
+    } else if (r) {
       console.log(`[гео-улица] «${sq.slice(0, 70)}» → ${r.lat},${r.lng}`);
       return r;
     }
