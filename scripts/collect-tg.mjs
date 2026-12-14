@@ -601,6 +601,20 @@ export function kmBetween(a, b) {
 // принятые точки легли в 0.8–5.4 км, поэтому 12 км отделяет их без риска.
 export const STREET_MAX_KM = 12;
 
+// Хвост адреса бывает назван не городом карточки, а соседней местностью («À Ố Show, Hoi An»
+// при city «Дананг»). Замер 1537 (живой Nominatim по 12 адресам Дананга): после слияния
+// провинций 2025 Хойан и Тамки отдают `address.city=Hoi An/Tam Ky`, а провинция у всех
+// «Đà Nẵng» — провинция больше не различает. Различает `city` результата: если эта
+// местность НАЗВАНА в адресе карточки, точка законна и на 20–60 км (событие в Хойане при
+// метке Дананг), иначе — гейт 12 км (улица-тёзка).
+const stripDia = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
+
+export function namesLocality(address, resultCity) {
+  const rc = stripDia(resultCity).trim();
+  if (!rc || rc.length < 3) return false;
+  return stripDia(address).includes(rc);
+}
+
 export function streetQuery(address, city) {
   if (!address || !city) return '';
   const segs = latinAddr(address).split(',').map((s) => s.trim()).filter(Boolean);
@@ -659,12 +673,12 @@ async function geocode(address, city, country, rejectNear) {
   //     точку не берём, иначе пин уезжает за город; дальше работает зона/центр.
   const sq = streetQuery(address, city);
   if (sq) {
-    const r = await nominatim(sq, rejectNear, cc);
-    if (r && rejectNear && kmBetween(r, rejectNear) > STREET_MAX_KM) {
-      console.log(`[гео-улица-далеко] «${sq.slice(0, 60)}» → ${kmBetween(r, rejectNear).toFixed(1)} км, отброшено`);
+    const r = await nominatim(sq, rejectNear, cc, true);
+    if (r && rejectNear && kmBetween(r, rejectNear) > STREET_MAX_KM && !namesLocality(address, r.city)) {
+      console.log(`[гео-улица-далеко] «${sq.slice(0, 60)}» → ${kmBetween(r, rejectNear).toFixed(1)} км (${r.city || '?'}), отброшено`);
     } else if (r) {
       console.log(`[гео-улица] «${sq.slice(0, 70)}» → ${r.lat},${r.lng}`);
-      return r;
+      return { lat: r.lat, lng: r.lng };
     }
   }
   // 2) Поиск по названию: «кафе рядом с Океанус (север)» → «Океанус Nha Trang»
@@ -683,10 +697,11 @@ async function geocode(address, city, country, rejectNear) {
 }
 
 /** Один запрос к Nominatim с отбраковкой «угадал центр города» */
-async function nominatim(query, rejectNear, cc = null) {
+async function nominatim(query, rejectNear, cc = null, withCity = false) {
   try {
     const q = encodeURIComponent(query);
-    const res = await fetch(`https://nominatim.openstreetmap.org/search?q=${q}&format=json&limit=1${cc ? `&countrycodes=${cc}` : ''}`, {
+    const extra = withCity ? '&addressdetails=1' : '';
+    const res = await fetch(`https://nominatim.openstreetmap.org/search?q=${q}&format=json&limit=1${cc ? `&countrycodes=${cc}` : ''}${extra}`, {
       headers: { 'User-Agent': GEO_UA, Accept: 'application/json', 'Accept-Language': 'en' },
     });
     if (!res.ok) return null;
@@ -699,7 +714,8 @@ async function nominatim(query, rejectNear, cc = null) {
         const dLng = lng - rejectNear.lng;
         if (dLat * dLat + dLng * dLng < 0.01 * 0.01) return null; // «угадал центр»
       }
-      return { lat, lng };
+      const ad = data[0].address || {};
+      return { lat, lng, city: ad.city || ad.town || ad.village || ad.municipality || '' };
     }
   } catch { /* ignore */ }
   return null;
