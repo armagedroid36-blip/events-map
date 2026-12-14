@@ -1337,6 +1337,12 @@ async function bzVenueGeo(html, pageUrl = '') {
     // Pyrgos, Limassol») — грубая точка проходит cyBboxOk и уводит пин в поле за 37 км
     // (карточка 1c7bf184 «Woofer Weekend — издание Dayborn»). Грубые пины отбрасываем как и в buildCard.
     if (cyBboxOk(lat, lng) && !isCoarsePin(lat, lng)) out = { lat, lng };
+    // Точка за пределами острова (тур/площадка в Греции или Турции) — метку «<город>, Кипр»
+    // с такой точкой ставить нельзя; молчаливый фолбэк на центр города скрывал бы класс,
+    // поэтому случай печатается в лог (тот же приём, что страж `[вне-бали]` у Бали, 1541).
+    else if (Number.isFinite(lat) && Number.isFinite(lng) && !cyBboxOk(lat, lng)) {
+      console.log(`  [вне-кипра] площадка ${slug}: ${lat},${lng}`);
+    }
   } catch (e) {
     console.error(`  Cyprus.BZ площадка ${slug}: ${e.message}`);
   }
@@ -1463,7 +1469,10 @@ async function collectCyprusBz(seen, budget, websites = new Set(), bzPages = new
     const geoLng = parseFloat(geo.longitude);
     if (cyBboxOk(geoLat, geoLng)) {
       placeGeo = { lat: geoLat, lng: geoLng };
-    } else if (place && venueLookups < MAX_VENUE_LOOKUPS && Date.now() < deadline) {
+    } else if (Number.isFinite(geoLat) && Number.isFinite(geoLng)) {
+      console.log(`  [вне-кипра] ${title.slice(0, 40)}: ${geoLat},${geoLng}`);
+    }
+    if (!placeGeo && place && venueLookups < MAX_VENUE_LOOKUPS && Date.now() < deadline) {
       venueLookups++;
       placeGeo = await bzVenueGeo(html, pageUrl);
       if (placeGeo) console.log(`  [гео площадки] ${placeGeo.lat},${placeGeo.lng}: ${title.slice(0, 40)}`);
