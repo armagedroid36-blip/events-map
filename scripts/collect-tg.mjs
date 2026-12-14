@@ -20,6 +20,7 @@ import { extractDateLLM } from './date-llm.mjs';
 import { findEventZone } from './city-zones.mjs';
 import { usableSourcePin } from './coarse-pin.mjs'; // грубый пин карт-ссылки — не площадка (1509)
 import { cleanCurrency } from './currency.mjs';
+import { cleanEndTime } from './end-time-guard.mjs'; // 1544: конец = началу / дневной «конец раньше» — null
 
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
 const SERVICE_ROLE = process.env.SUPABASE_SERVICE_ROLE;
@@ -1137,7 +1138,9 @@ async function main() {
           start_date: when.date,
           end_date: endDate,
           start_time: startTime,
-          end_time: endTime,
+          // 1544: последний сборщик без общего стража окончания — LLM-время могло дать
+          // «19:00 → 19:00» или дневной «конец раньше начала» (он уезжал в end_date +1).
+          end_time: cleanEndTime({ start_date: when.date, start_time: startTime, end_date: endDate, end_time: endTime }),
           city: ch.city,
           address,
           lat,
