@@ -54,3 +54,32 @@ export function usableSourcePin(lat, lng) {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
   return !isCoarsePin(lat, lng);
 }
+
+// Центр Бали — база для проверки «событие вообще на острове».
+export const BALI_CENTER = [-8.4095, 115.1889];
+
+/** Расстояние по большому кругу (км) от точки до центра Бали. */
+export function kmFromBali(lat, lng) {
+  const R = 6371;
+  const dLat = ((lat - BALI_CENTER[0]) * Math.PI) / 180;
+  const dLng = ((lng - BALI_CENTER[1]) * Math.PI) / 180;
+  const la = (((lat + BALI_CENTER[0]) / 2) * Math.PI) / 180;
+  return Math.hypot(dLat * R, dLng * R * Math.cos(la));
+}
+
+/** Порог «событие не на Бали»: 100 км — ближайшая суша (Ломбок/Ява) ближе. */
+export const OUT_OF_ISLAND_KM = 100;
+
+/**
+ * Пин источника лежит далеко за Бали. Само по себе это НЕ повод менять пин:
+ * в ленте Балифорума есть законные события Бали-брендов в Джакарте, и они получают
+ * свою метку из OUT_OF_BALI. Страж нужен для другого случая (запуск 1541):
+ * Балифорум отдал событие с БАЛИЙСКИМ районом в districtName, а точкой площадки
+ * на Яве (The Backroom, Пурвокерто, 613 км) — без этого события нельзя ни
+ * пометить Джакартой, ни поставить балийским пином.
+ */
+export function isOutOfIslandPin(lat, lng, limitKm = OUT_OF_ISLAND_KM) {
+  if (typeof lat !== 'number' || typeof lng !== 'number') return false;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+  return kmFromBali(lat, lng) > limitKm;
+}

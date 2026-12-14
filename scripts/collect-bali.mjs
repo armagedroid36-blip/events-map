@@ -1,4 +1,5 @@
 import { isQuotaError, quotaSkip } from './lib/quota.mjs'; // 402 по квоте — не красный прогон
+import { pathToFileURL } from 'node:url';
 // Сборщик событий Бали: Балифорум (baliforum.ru) → база Supabase (статус «на модерации»).
 // Запускается по расписанию в GitHub Actions (или вручную).
 // API Балифорума открытый, без ключа. Переменные окружения: SUPABASE_URL, SUPABASE_SERVICE_ROLE.
@@ -17,7 +18,7 @@ import { recurrenceOf } from './bali-recurrence.mjs';
 import { cardAddressBali } from './bali-address.mjs';
 import { cleanCurrency } from './currency.mjs';
 import { usableImages } from './lib/image-usable.mjs';
-import { usableBaliPin } from './coarse-pin.mjs'; // грубый пин источника — не площадка (1508)
+import { usableBaliPin, isOutOfIslandPin, kmFromBali } from './coarse-pin.mjs'; // грубый пин источника — не площадка (1508), событие вне острова (1541)
 
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
 const SERVICE_ROLE = process.env.SUPABASE_SERVICE_ROLE;
@@ -464,6 +465,18 @@ async function main() {
       if (loc && loc.lat != null && loc.lng != null && !srcPinOk) {
         console.log(`  [гео-грубый] пин источника ${loc.lat},${loc.lng} отброшен — центр района (${title.slice(0, 40)})`);
       }
+      // Событие ленты ВНЕ Бали (запуск 1541): Балифорум иногда отдаёт событие с балийским
+      // районом в districtName, но точкой площадки за сотни км — «HOPE RECORDS: Рождественская
+      // ночь в The Backroom» (Пурвокерто, Ява, 613 км) приходил как «Чангу, Bali» с пином в Яве:
+      // на карте Бали такой карточки нет, а в списке она выглядит балийской. Город вне Бали
+      // источник не называет (address null), поэтому метку взять неоткуда — событие не наше.
+      // Законные события Бали-брендов в Джакарте не задеты: у них район в OUT_OF_BALI.
+      if (srcPinOk && isOutOfIslandPin(Number(loc.lat), Number(loc.lng)) && !OUT_OF_BALI.has(district)) {
+        console.log(
+          `  [вне-бали] пин ${loc.lat},${loc.lng} в ${Math.round(kmFromBali(Number(loc.lat), Number(loc.lng)))} км от Бали при районе «${district}» — пропуск (${title.slice(0, 40)})`,
+        );
+        continue;
+      }
       const lat = srcPinOk ? Number(loc.lat) : center.lat;
       const lng = srcPinOk ? Number(loc.lng) : center.lng;
       // Сырой адрес источника — вход и для реестра площадок, и для санитайзера адреса.
@@ -541,7 +554,18 @@ async function main() {
 
 // Импорт модуля (юнит-проверки, фикс-скрипты) не должен запускать полный сбор:
 // RUN сбор только когда модуль запущен напрямую (node scripts/collect-bali.mjs).
-const isDirectRun = process.argv[1] && import.meta.url === `file://${process.argv[1].replace(/\\/g, '/')}`;
+// Сравнение через pathToFileURL: ручная склейка `file://${argv[1]}` на Windows даёт
+// `file://C:/…` против `file:///C:/…` у import.meta.url ⇒ локальный запуск молча выходил
+// без работы (запуск 1541). В Actions (Linux) старая форма совпадала случайно.
+const isDirectRun = (() => {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return import.meta.url === pathToFileURL(entry).href;
+  } catch {
+    return false;
+  }
+})();
 if (isDirectRun && !process.env.COLLECT_BALI_NO_RUN) {
   main().catch((e) => {
   if (isQuotaError(e)) quotaSkip();
