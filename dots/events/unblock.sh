@@ -209,6 +209,13 @@ if [ -f "$REPO_NATIVE/scripts/dot-1558-euroleague-span-fix.mjs" ]; then
   APPLY=1 node --env-file=.env "$REPO_NATIVE/scripts/dot-1558-euroleague-span-fix.mjs" || echo "Евролига 1558: скрипт вернул ошибку, смотри вывод выше"
 fi
 
+# 1562: NYE Desa Potato Head одной записью ленты Балифорума на трёх слагах — живая копия
+#       d38c9595 (30.12 18:00) снимается как duplicate к канону de27138f (31.12 16:00).
+if [ -f "$REPO_NATIVE/scripts/dot-1562-nye-twin-fix.mjs" ]; then
+  echo "--- NYE-двойник Desa Potato Head (dot-1562-nye-twin-fix.mjs)"
+  APPLY=1 node --env-file=.env "$REPO_NATIVE/scripts/dot-1562-nye-twin-fix.mjs" || echo "NYE-двойник 1562: скрипт вернул ошибку, смотри вывод выше"
+fi
+
 PAT=$(printf "protocol=https\nhost=github.com\n\n" | git credential fill | grep '^password=' | cut -d= -f2-)
 api="https://api.github.com/repos/armagedroid36-blip/events-map"
 for wf in collect-events.yml rebuild-pages.yml; do

@@ -318,6 +318,18 @@ const BALI_TWIN_STOP = new Set([
   // РАЗНЫЕ игры одной площадки, общее слово «мафия» двойником не делает (замер 1561)
   'мафия', 'квиз', 'мозгобойня', 'игра', 'игры', 'завтрак', 'пикник', 'тренировка', 'практика',
 ]);
+// Класс 1562 (15.12.2026): одна вечеринка NYE у Балифорума держится ТРЕМЯ слагами:
+// 11153 «Новогодняя ночь в Desa Potato Head» (дата 30.12 — в самом описании «📅 31 декабря…
+// 🕓 16:00–02:00»), 11240 «Новый год с The Avalanches и Danilo Plessow» (31.12 16:00) и
+// 11310 «Новый Год 2026 в Potato Head Beach Club» (31.12 13:00). Тексты описаний совпадают
+// составом (The Avalanches, Danilo Plessow, Dita, Dea, Kiwed, Gero, Klymax), т.е. это одна
+// запись ленты; общих отличительных слов в НАЗВАНИИ нет, поэтому feedTwin пары не видит.
+// Канон — 11240 (дата и время 16:00–02:00 сходятся с описанием). Эти слаги пропускаем;
+// карточка-двойник d38c9595 (30.12) уже живая — снимается скриптом nye-twin-1562-apply.mjs.
+const BALI_FEED_TWIN_SLUGS = new Set([
+  'novogodnyaya-noch-v-desa-potato-head',
+  'novyy-god-2026-v-potato-head-beach-club',
+]);
 const twinTokens = (s) =>
   String(s || '')
     .toLowerCase()
@@ -429,6 +441,12 @@ async function main() {
       const place = ev.place;
       const loc = place && place.location;
       if (!ev.title || !ev.slug) continue;
+
+      if (BALI_FEED_TWIN_SLUGS.has(ev.slug)) {
+        console.log(`  [двойник-лента] ${ev.slug} — та же NYE-вечеринка Desa Potato Head, что и канон «Новый год с The Avalanches и Danilo Plessow»`);
+        skipped++;
+        continue;
+      }
 
       // ВАЖНО: ключ дубля строим по ДЕКОДИРОВАННОМУ title (как он ляжет в базу),
       // иначе «&amp;» и «&» дают разные ключи и одно событие дублируется каждым прогоном
