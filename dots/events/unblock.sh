@@ -216,6 +216,13 @@ if [ -f "$REPO_NATIVE/scripts/dot-1562-nye-twin-fix.mjs" ]; then
   APPLY=1 node --env-file=.env "$REPO_NATIVE/scripts/dot-1562-nye-twin-fix.mjs" || echo "NYE-двойник 1562: скрипт вернул ошибку, смотри вывод выше"
 fi
 
+# 1566: PIAF! The Show (Лимасол 31.01.2027) — копия 8b8bb883 (старый слаг в 308, адрес «Лимасол, Кипр»)
+#       снимается как duplicate к канону fdc20f3c; канону время 18:00–22:00 → 19:00 (JSON-LD страницы).
+if [ -f "$REPO_NATIVE/scripts/dot-1566-piaf-dupe-fix.mjs" ]; then
+  echo "--- PIAF! The Show дубль (dot-1566-piaf-dupe-fix.mjs)"
+  APPLY=1 node --env-file=.env "$REPO_NATIVE/scripts/dot-1566-piaf-dupe-fix.mjs" || echo "PIAF 1566: скрипт вернул ошибку, смотри вывод выше"
+fi
+
 PAT=$(printf "protocol=https\nhost=github.com\n\n" | git credential fill | grep '^password=' | cut -d= -f2-)
 api="https://api.github.com/repos/armagedroid36-blip/events-map"
 for wf in collect-events.yml rebuild-pages.yml; do

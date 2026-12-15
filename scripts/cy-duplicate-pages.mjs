@@ -22,6 +22,20 @@ export const CN_DUPLICATE_SLUGS = new Map([
     },
   ],
   [
+    // 1566: агрегатор переименовал русскую страницу PIAF! The Show (Лимасол 31.01.2027):
+    // слаг «…в-лимасоле-2027-01-31» отдаёт 308 → англ. страницу …hymne-à-la-môme-live-in-cyprus-2027-01-29
+    // (JSON-LD startDate 2027-01-31T19:00:00+02:00, venue Pattihio Municipal Theatre). Карточка-канон
+    // fdc20f3c уже стоит на этой странице, копия 8b8bb883 архивируется.
+    'спектакль-концерт-piaf-the-show-в-лимасоле-2027-01-31',
+    {
+      keep: 'https://cyprusnow.app/event/piaf-the-show-hymne-à-la-môme-live-in-cyprus-2027-01-29',
+      why:
+        'один спектакль PIAF! The Show (Hymne à la Môme) в Лимасоле 31.01.2027: старая русская страница ' +
+        'отдаёт 308 на английскую, лента CN (?q=piaf) держит одну запись start_at 2027-01-31T17:00Z (=19:00 местного), ' +
+        'venue Pattihio Municipal Theatre 34.6813906,33.0440049',
+    },
+  ],
+  [
     // Агрегатор ПЕРЕНЁС вечер и переименовал страницу: старый слаг
     // `jepe-at-dusty-munky-2026-10-16` отдаёт 308 → эта страница. Событие уже
     // собрано через cyprus.bz (та же точка площадки Dusty Munky, 17.10 20:00),
