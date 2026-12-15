@@ -70,6 +70,16 @@ function monthLabel(monthKey: string, en: boolean, mode: 'plain' | 'prep' | 'cap
   return `${RU_MONTHS_NOM[idx0].toLowerCase()} ${m[2]}`;
 }
 
+function monthHorizonKeys(): string[] {
+  const now = new Date();
+  const out: string[] = [];
+  for (let i = 0; i < 3; i += 1) {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + i, 1));
+    out.push(`${MONTHS_EN_LOWER[d.getUTCMonth()]}-${d.getUTCFullYear()}`);
+  }
+  return out;
+}
+
 function priceText(ev: EventItem, en: boolean): string {
   const price = ev.price != null ? Number(ev.price) : null;
   if (price != null && price > 0) return `${price} ${(ev.currency || 'usd').toUpperCase()}`;
@@ -139,6 +149,30 @@ export default function CityMonth({ path, monthKey }: { path: CityPath; monthKey
       }).length >= MONTH_MIN_EVENTS
     );
   }, [events, path, window_]);
+
+  // Другие опубликованные месяцы города (та же логика, что MONTH_PLAN в пре-рендере).
+  const otherMonths = useMemo(() => {
+    if (!events) return [] as string[];
+    const start = todayIso();
+    const inCity = (ev: EventItem) =>
+      path === 'cyprus' ? isCyprusCity(ev.city) : cityPath(ev.city) === path;
+    const keys = monthHorizonKeys().filter((key) => {
+      if (key === monthKey) return false;
+      const w = monthWindow(key);
+      if (!w) return false;
+      const matched = events.filter((ev) => {
+        if (!inCity(ev)) return false;
+        const next = nextOccurrenceDate(ev, start);
+        if (!next || next < w.start || next > w.end) return false;
+        if (en && !(ev.title_en || ev.source_lang === 'en')) return false;
+        return true;
+      });
+      return matched.length >= MONTH_MIN_EVENTS;
+    });
+    return keys
+      .sort((a, b) => String(monthWindow(a)?.start || '').localeCompare(String(monthWindow(b)?.start || '')))
+      .slice(0, 5);
+  }, [events, path, en, monthKey]);
 
   const applyMeta = useCallback(() => {
     if (!events) return;
@@ -298,6 +332,24 @@ export default function CityMonth({ path, monthKey }: { path: CityPath; monthKey
             </details>
           ))}
         </section>
+        {otherMonths.length > 0 && (
+          <section className="mt-6 text-sm text-gray-700">
+            <h2 className="text-base font-semibold text-gray-900">
+              {en ? 'Other months' : 'Другие месяцы'}
+            </h2>
+            <ul className="mt-2 list-disc space-y-1 pl-5">
+              {otherMonths.map((key) => (
+                <li key={key}>
+                  <a href={`${en ? '/en' : ''}/${path}/${key}/`} className="underline">
+                    {en
+                      ? `Events in ${monthLabel(key, true)}`
+                      : `События в ${monthLabel(key, false, 'prep')}`}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </main>
     </div>
   );

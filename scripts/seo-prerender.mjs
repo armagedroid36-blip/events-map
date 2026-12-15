@@ -6617,8 +6617,21 @@ function monthIntro(facts, list, monthKey, cityPath, lang, total) {
   return parts.join(' ');
 }
 
+/** Ключи соседних опубликованных месяцев города для блока «Другие месяцы». */
+function monthSiblingKeys(cityPath, monthKey, lang, allEvents) {
+  return (MONTH_READY.get(cityPath) || [])
+    .filter((key) => key !== monthKey)
+    .filter(
+      (key) =>
+        lang !== 'en' ||
+        monthCityEvents(allEvents, cityPath, key, 'en').length >= MONTH_MIN_EVENTS,
+    )
+    .sort((a, b) => String(monthWindow(a)?.start || '').localeCompare(String(monthWindow(b)?.start || '')))
+    .slice(0, 5);
+}
+
 /** Видимый блок #seo-month-block: крошка, h1, интро, список, FAQ, ссылки. */
-function monthPageHtml({ cityPath, monthKey, lang, list, cells, catById, total, past = false }) {
+function monthPageHtml({ cityPath, monthKey, lang, list, cells, catById, total, past = false, siblingKeys = [] }) {
   const en = lang === 'en';
   const totalCount = Number.isFinite(total) ? total : list.length;
   // Потолок MONTH_LIST_LIMIT: на странице только ближайшие 50 из totalCount.
@@ -6764,8 +6777,26 @@ function monthPageHtml({ cityPath, monthKey, lang, list, cells, catById, total, 
     '  <section class="seo-month-faq">',
     ...faq.map(([q, a]) => `    <details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`),
     '  </section>',
-    '</div>',
   );
+  const otherKeys = siblingKeys.filter((key) => key !== monthKey).slice(0, 5);
+  if (otherKeys.length) {
+    lines.push(
+      '  <section class="seo-month-other">',
+      `    <h2>${esc(en ? 'Other months' : 'Другие месяцы')}</h2>`,
+      '    <ul>',
+      ...otherKeys.map(
+        (key) =>
+          `      <li><a href="${esc(`${en ? '/en' : ''}/${cityPath}/${key}/`)}">${esc(
+            en
+              ? `Events in ${monthLabel(key, 'en')}`
+              : `События в ${monthLabel(key, 'ru', 'prep')}`,
+          )}</a></li>`,
+      ),
+      '    </ul>',
+      '  </section>',
+    );
+  }
+  lines.push('</div>');
   return { html: lines.join('\n'), intro, faq };
 }
 
@@ -8497,6 +8528,7 @@ async function main() {
         cells,
         catById,
         total: totalRu,
+        siblingKeys: monthSiblingKeys(c.path, monthKey, 'ru', events),
       });
       const factsRu = monthFacts(listRu, 'ru', cells, c.path, catById);
       const labelRuPrep = monthLabel(monthKey, 'ru', 'prep');
@@ -8557,6 +8589,7 @@ async function main() {
           cells,
           catById,
           total: totalEn,
+          siblingKeys: monthSiblingKeys(c.path, monthKey, 'en', events),
         });
         const factsEn = monthFacts(listEn, 'en', cells, c.path, catById);
         const titleEn = snippet(`Events in ${locEn} in ${labelEn}: what's on | MyPins`, 65);
@@ -8634,6 +8667,7 @@ async function main() {
         catById,
         total: totalRu,
         past: true,
+        siblingKeys: monthSiblingKeys(c.path, monthKey, 'ru', events),
       });
       const titleRu = snippet(
         `События ${locRu} в ${labelRuPrep}: архив месяца | MyPins`,
@@ -8669,6 +8703,7 @@ async function main() {
           catById,
           total: totalEn,
           past: true,
+          siblingKeys: monthSiblingKeys(c.path, monthKey, 'en', events),
         });
         const titleEn = snippet(`Events in ${locEn} in ${labelEn}: past month | MyPins`, 65);
         let descEn = `${totalEn} events took place in ${locEn} in ${labelEn}. Archive of the listing with dates and venues. `;
