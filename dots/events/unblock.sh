@@ -195,6 +195,13 @@ if [ -f "$REPO_NATIVE/scripts/dot-1512-village-pin-fix.mjs" ]; then
   APPLY=1 node --env-file=.env "$REPO_NATIVE/scripts/dot-1512-village-pin-fix.mjs" || echo "пины деревень 1512: скрипт вернул ошибку, смотри вывод выше"
 fi
 
+# 1557: агрегат гастрольного тура «Χίλια Χέρια / A Thousand Hands» — Пафос 15.01 20:30,
+#       карточка-сводка (4 города, пин-центроид) в архив как duplicate. Арбитр: программа тура CN.
+if [ -f "$REPO_NATIVE/scripts/dot-1557-tour-thousand-hands-fix.mjs" ]; then
+  echo "--- тур «Тысяча рук» (dot-1557-tour-thousand-hands-fix.mjs)"
+  APPLY=1 node --env-file=.env "$REPO_NATIVE/scripts/dot-1557-tour-thousand-hands-fix.mjs" || echo "тур 1557: скрипт вернул ошибку, смотри вывод выше"
+fi
+
 PAT=$(printf "protocol=https\nhost=github.com\n\n" | git credential fill | grep '^password=' | cut -d= -f2-)
 api="https://api.github.com/repos/armagedroid36-blip/events-map"
 for wf in collect-events.yml rebuild-pages.yml; do
