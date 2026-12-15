@@ -296,6 +296,69 @@ function normKey(title, date) {
   return `${String(title || '').trim().toLowerCase()}|${String(date || '').trim()}`;
 }
 
+// Двойник записи ленты с ДРУГИМ слагом (класс 1561): Балифорум публикует одно событие
+// двумя страницами (id 10621 «RAMPA в Savaya Bali» и id 11239 «Новогодняя вечеринка с Rampa
+// в Savaya»; 11370/11336 «BRUNELLO» / «Brunello (Sunset Set)» — одна площадка, одна дата).
+// Слаг-двойник «-N» ловит twinSite, а переименованные пары — нет: ключ title|start_date
+// и website у них разные, liveDupeMatch тоже не видит (общих значимых слов <3).
+// Признак: та же площадка (точка ≤150 м) + та же дата + общее ОТЛИЧИТЕЛЬНОЕ слово
+// (имя артиста/тема). Служебные, типовые и слова площадки исключены, иначе «Новый год»
+// или «мастер-класс» на одной площадке в один день склеивали бы РАЗНЫЕ события.
+const BALI_TWIN_STOP = new Set([
+  'выставка', 'концерт', 'вечеринка', 'мастер', 'класс', 'фестиваль', 'встреча', 'занятие', 'занятия',
+  'йога', 'турнир', 'лекция', 'семинар', 'курс', 'шоу', 'праздник', 'новый', 'новая', 'новогодняя',
+  'новогодний', 'рождественская', 'рождественский', 'ночь', 'день', 'ночной', 'вечер', 'утро',
+  'детский', 'детям', 'взрослый', 'bali', 'бали', 'для', 'как', 'это', 'что', 'или', 'при', 'под', 'над',
+  'the', 'and', 'for', 'with', 'from', 'night', 'party', 'live', 'show', 'event', 'events', 'special',
+  'guest', 'sunset', 'set', 'presents', 'official', 'edition', 'experience', 'music', 'sound', 'sounds',
+  'dinner', 'brunch', 'lunch', 'free', 'entry', 'tickets', 'ticket', 'doors', 'open', 'openair',
+  'sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'january', 'february',
+  'march', 'april', 'june', 'july', 'august', 'september', 'october', 'november', 'december',
+  // типовые названия игр/занятий: «Мафия (спортивная)» и «Мафия в Убуде» в один день —
+  // РАЗНЫЕ игры одной площадки, общее слово «мафия» двойником не делает (замер 1561)
+  'мафия', 'квиз', 'мозгобойня', 'игра', 'игры', 'завтрак', 'пикник', 'тренировка', 'практика',
+]);
+const twinTokens = (s) =>
+  String(s || '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 5 && !/^\d+$/.test(w) && !BALI_TWIN_STOP.has(w));
+
+/** Отличительные слова названия: без служебных и без слов самой площадки («Savaya Bali»). */
+export function twinWords(text, placeTitle = '') {
+  const placeTok = new Set(twinTokens(placeTitle));
+  return [...new Set(twinTokens(text))].filter((w) => !placeTok.has(w));
+}
+
+function kmPair(a, b) {
+  const R = 6371, r = Math.PI / 180;
+  const dla = (b.lat - a.lat) * r, dlo = (b.lng - a.lng) * r;
+  const h = Math.sin(dla / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dlo / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+/**
+ * Двойник в живых карточках Балифорума: та же дата, та же точка (≤150 м) и общее
+ * отличительное слово. Возвращает карточку-двойника или null.
+ */
+export function feedTwin(liveFeed, { title, startDate, lat, lng, placeTitle }) {
+  if (!Array.isArray(liveFeed) || !liveFeed.length) return null;
+  if (lat == null || lng == null || Number.isNaN(Number(lat)) || Number.isNaN(Number(lng))) return null;
+  const mine = twinWords(title, placeTitle);
+  if (!mine.length) return null;
+  for (const w of liveFeed) {
+    if (String(w.start_date || '').slice(0, 10) !== startDate) continue;
+    if (w.lat == null || w.lng == null) continue;
+    if (Math.abs(w.lat - Number(lat)) > 0.002 || Math.abs(w.lng - Number(lng)) > 0.002) continue;
+    if (kmPair({ lat: Number(lat), lng: Number(lng) }, { lat: w.lat, lng: w.lng }) > 0.15) continue;
+    const their = twinWords(w.title, placeTitle);
+    const common = their.filter((x) => mine.includes(x));
+    if (common.length) return { ...w, common };
+  }
+  return null;
+}
+
 /**
  * Заголовок без эмодзи-мусора: Балифорум отдаёт название события вместе с
  * пиктограммами поста («Игра-квиз Мозгобойня Бали💜 4 года вместе🏝️»).
@@ -318,26 +381,30 @@ async function existingKeys() {
     data = await selectAll(db, 'events', 'title, start_date, website, status, city, address, lat, lng');
   } catch (e) {
     console.error('Ошибка чтения дублей:', e.message);
-    return { seen: new Set(), liveWebsites: [], districtRegistry: new Map() };
+    return { seen: new Set(), liveWebsites: [], liveFeed: [], districtRegistry: new Map() };
   }
   const seen = new Set();
   const liveWebsites = [];
+  const liveFeed = []; // живые карточки Балифорума: двойник с ДРУГИМ слагом (класс 1561)
   for (const e of data || []) {
     seen.add(normKey(e.title, e.start_date));
     if ((e.status === 'active' || e.status === 'moderation') && e.website) {
       liveWebsites.push({ website: e.website, start_date: e.start_date });
+      if (/baliforum\.ru\/events\//.test(e.website) && typeof e.lat === 'number' && typeof e.lng === 'number') {
+        liveFeed.push({ title: e.title, start_date: e.start_date, lat: e.lat, lng: e.lng, website: e.website });
+      }
     }
   }
   // Реестр «площадка -> район»: у Балифорума одна площадка приходит с разными
   // адресными хвостами, поэтому район берём у большинства её карточек
   // (см. venue-district.mjs). Данные уже прочитаны — отдельного запроса нет.
-  return { seen, liveWebsites, districtRegistry: buildVenueDistrictRegistry(data) };
+  return { seen, liveWebsites, liveFeed, districtRegistry: buildVenueDistrictRegistry(data) };
 }
 
 // ===== Основной цикл =====
 
 async function main() {
-  const { seen, liveWebsites, districtRegistry } = await existingKeys();
+  const { seen, liveWebsites, liveFeed, districtRegistry } = await existingKeys();
   let inserted = 0;
   let skipped = 0;
 
@@ -393,6 +460,23 @@ async function main() {
           Math.abs((new Date(startDate) - new Date(w.start_date)) / 86400000) <= 60,
       );
       if (twinSite) {
+        skipped++;
+        continue;
+      }
+
+      // Двойник с ДРУГИМ слагом: «Новогодняя вечеринка с Rampa в Savaya» ↔ «RAMPA в Savaya Bali»
+      // (id 11239/10621), «BRUNELLO» ↔ «Brunello (Sunset Set)» (id 11370/11336). Та же площадка
+      // (точка ≤150 м), та же дата, общее отличительное слово — это одна запись ленты, вторая
+      // карточка на карте была бы дублем (класс 1561).
+      const twin = feedTwin(liveFeed, {
+        title,
+        startDate,
+        lat: loc && loc.lat != null ? Number(loc.lat) : null,
+        lng: loc && loc.lng != null ? Number(loc.lng) : null,
+        placeTitle: place.title || '',
+      });
+      if (twin) {
+        console.log(`  [двойник] «${title.slice(0, 45)}» = уже в базе «${String(twin.title).slice(0, 45)}» (${startDate}; общие: ${twin.common.join(',')})`);
         skipped++;
         continue;
       }
@@ -544,6 +628,8 @@ async function main() {
       } else {
         inserted++;
         seen.add(key);
+        // только что вставленная карточка — тоже двойник для остальных записей этого прогона
+        liveFeed.push({ title, start_date: startDate, lat: row.lat, lng: row.lng, website });
         console.log(`  ${DRY_RUN ? '[dry] +' : '+'} ${ev.title.slice(0, 50)} (${row.city}, ${startDate} ${startTime || ''}) [${row.category_id}]${row.contact_telegram ? ' tg:' + row.contact_telegram : ''}`);
       }
     }
