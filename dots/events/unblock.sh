@@ -202,6 +202,13 @@ if [ -f "$REPO_NATIVE/scripts/dot-1557-tour-thousand-hands-fix.mjs" ]; then
   APPLY=1 node --env-file=.env "$REPO_NATIVE/scripts/dot-1557-tour-thousand-hands-fix.mjs" || echo "тур 1557: скрипт вернул ошибку, смотри вывод выше"
 fi
 
+# 1558: «Games In Cyprus: Евролига с Maccabi» d2fb6776 — серия двух матчей сведена в 33-дневный
+#       интервал 12.11→15.12 21:05 => матч 15.12 20:55 (CN: sc=2, sf 12.11T19:05Z, sl 15.12T18:55Z).
+if [ -f "$REPO_NATIVE/scripts/dot-1558-euroleague-span-fix.mjs" ]; then
+  echo "--- Евролига Maccabi (dot-1558-euroleague-span-fix.mjs)"
+  APPLY=1 node --env-file=.env "$REPO_NATIVE/scripts/dot-1558-euroleague-span-fix.mjs" || echo "Евролига 1558: скрипт вернул ошибку, смотри вывод выше"
+fi
+
 PAT=$(printf "protocol=https\nhost=github.com\n\n" | git credential fill | grep '^password=' | cut -d= -f2-)
 api="https://api.github.com/repos/armagedroid36-blip/events-map"
 for wf in collect-events.yml rebuild-pages.yml; do
