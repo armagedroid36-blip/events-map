@@ -223,6 +223,13 @@ if [ -f "$REPO_NATIVE/scripts/dot-1566-piaf-dupe-fix.mjs" ]; then
   APPLY=1 node --env-file=.env "$REPO_NATIVE/scripts/dot-1566-piaf-dupe-fix.mjs" || echo "PIAF 1566: скрипт вернул ошибку, смотри вывод выше"
 fi
 
+# 1572: EpiDrasi Christmas Village (Эпископи) — карточка 0f350d28 печатала только открытие 18.12 18:00–21:00,
+#       источник (CN ?q=epidrasi, одна запись) даёт 3 дня 18–20.12 18:00–22:00; website → канон-страница.
+if [ -f "$REPO_NATIVE/scripts/dot-1572-epidrasi-3day-fix.mjs" ]; then
+  echo "--- EpiDrasi 3 дня (dot-1572-epidrasi-3day-fix.mjs)"
+  APPLY=1 node --env-file=.env "$REPO_NATIVE/scripts/dot-1572-epidrasi-3day-fix.mjs" || echo "EpiDrasi 1572: скрипт вернул ошибку, смотри вывод выше"
+fi
+
 PAT=$(printf "protocol=https\nhost=github.com\n\n" | git credential fill | grep '^password=' | cut -d= -f2-)
 api="https://api.github.com/repos/armagedroid36-blip/events-map"
 for wf in collect-events.yml rebuild-pages.yml; do
