@@ -1222,7 +1222,13 @@ async function collectCyprusNow(seen, budget, websites = new Set(), venueCities 
       }
       const cyStart = cyHM(ev.start_at);
       const cyEnd = cyHM(ev.end_at);
-      const cyEndDate = ev.end_at ? cyDate(ev.end_at) : null;
+      // Многодневность Cyprus Now помечает полем multiDay (снято 15.12.2026: 173 записи
+      // трёх срезов — у всех 46 записей с end_at на следующие сутки multiDay есть, без
+      // multiDay таких 0). Без multiDay end_at другого дня — заглушка конца суток
+      // агрегатора: Historic Limassol Walk ×4 (16.12 23:00→17.12 без end_time) тянет
+      // end_date +1, хотя запись ленты живёт одним днём. Тогда end_date не ставим.
+      const cyEndRaw = ev.end_at ? cyDate(ev.end_at) : null;
+      const cyEndDate = cyEndRaw && cyEndRaw > start && !ev.multiDay ? null : cyEndRaw;
       // Окончание-брак (раньше начала в тот же день ИЛИ равно началу — нулевая длительность ленты)
       // снимает cleanEndTime ниже: иначе карточка печатает «20:30–19:00» / «20:00–20:00».
       const row = await buildRow({
@@ -1234,7 +1240,7 @@ async function collectCyprusNow(seen, budget, websites = new Set(), venueCities 
         start_time: cyStart,
         // Равенство времён (start_at == end_at у нулевой длительности ленты) — тоже брак:
         // карточка печатала «20:00–20:00». cleanEndTime покрывает и это, и badEnd, и ночной переход.
-        end_time: cleanEndTime({ start_date: start, start_time: cyStart, end_date: cyEndDate, end_time: cyEnd }),
+        end_time: cyEndDate ? cleanEndTime({ start_date: start, start_time: cyStart, end_date: cyEndDate, end_time: cyEnd }) : null,
         city: cityOut,
         cityEn: ev.city || citySlug,
         venue: venueName,
