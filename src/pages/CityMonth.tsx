@@ -70,14 +70,20 @@ function monthLabel(monthKey: string, en: boolean, mode: 'plain' | 'prep' | 'cap
   return `${RU_MONTHS_NOM[idx0].toLowerCase()} ${m[2]}`;
 }
 
-function monthHorizonKeys(): string[] {
-  const now = new Date();
-  const out: string[] = [];
-  for (let i = 0; i < 3; i += 1) {
-    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + i, 1));
-    out.push(`${MONTHS_EN_LOWER[d.getUTCMonth()]}-${d.getUTCFullYear()}`);
+type MonthReady = Record<string, { ru: string[]; en: string[] }>;
+
+// Состав месяцев берём из снимка сборки (/data/month-ready.json), а не из
+// текущей даты: после смены месяца расчёт по дате вставлял бы ссылки на
+// страницы, которых на проде нет (404).
+let monthReadyPromise: Promise<MonthReady> | null = null;
+
+function loadMonthReady(): Promise<MonthReady> {
+  if (!monthReadyPromise) {
+    monthReadyPromise = fetch('/data/month-ready.json')
+      .then((r) => (r.ok ? (r.json() as Promise<MonthReady>) : ({} as MonthReady)))
+      .catch(() => ({} as MonthReady));
   }
-  return out;
+  return monthReadyPromise;
 }
 
 function priceText(ev: EventItem, en: boolean): string {
@@ -92,7 +98,18 @@ export default function CityMonth({ path, monthKey }: { path: CityPath; monthKey
   const { i18n } = useTranslation();
   const en = i18n.language.startsWith('en');
   const [events, setEvents] = useState<EventItem[] | null>(null);
+  const [monthReady, setMonthReady] = useState<MonthReady | null>(null);
   const window_ = monthWindow(monthKey);
+
+  useEffect(() => {
+    let alive = true;
+    loadMonthReady().then((data) => {
+      if (alive) setMonthReady(data);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -150,29 +167,13 @@ export default function CityMonth({ path, monthKey }: { path: CityPath; monthKey
     );
   }, [events, path, window_]);
 
-  // Другие опубликованные месяцы города (та же логика, что MONTH_PLAN в пре-рендере).
+  // Другие опубликованные месяцы города: ровно снимок сборки
+  // (/data/month-ready.json), пока он не загружен — блока нет.
   const otherMonths = useMemo(() => {
-    if (!events) return [] as string[];
-    const start = todayIso();
-    const inCity = (ev: EventItem) =>
-      path === 'cyprus' ? isCyprusCity(ev.city) : cityPath(ev.city) === path;
-    const keys = monthHorizonKeys().filter((key) => {
-      if (key === monthKey) return false;
-      const w = monthWindow(key);
-      if (!w) return false;
-      const matched = events.filter((ev) => {
-        if (!inCity(ev)) return false;
-        const next = nextOccurrenceDate(ev, start);
-        if (!next || next < w.start || next > w.end) return false;
-        if (en && !(ev.title_en || ev.source_lang === 'en')) return false;
-        return true;
-      });
-      return matched.length >= MONTH_MIN_EVENTS;
-    });
-    return keys
-      .sort((a, b) => String(monthWindow(a)?.start || '').localeCompare(String(monthWindow(b)?.start || '')))
-      .slice(0, 5);
-  }, [events, path, en, monthKey]);
+    if (!monthReady) return [] as string[];
+    const keys = monthReady[path]?.[en ? 'en' : 'ru'] || [];
+    return keys.filter((key) => key !== monthKey).slice(0, 5);
+  }, [monthReady, path, en, monthKey]);
 
   const applyMeta = useCallback(() => {
     if (!events) return;

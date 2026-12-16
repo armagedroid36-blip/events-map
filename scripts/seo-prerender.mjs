@@ -2082,9 +2082,6 @@ function eventJsonLd(ev, url, lang = 'ru', image = null, mode = 'active') {
     typeof ev.currency === 'string' && ev.currency
       ? ev.currency.toUpperCase()
       : '';
-  const langField = Array.isArray(ev.languages) && ev.languages[0]
-    ? ev.languages[0]
-    : ev.language || ev.source_lang || '';
   // Текст и имя версии страницы (как eventSeoHtml/localizedText)
   const name = en
     ? ev.title_en || ev.title || ''
@@ -2234,11 +2231,9 @@ function eventJsonLd(ev, url, lang = 'ru', image = null, mode = 'active') {
   // русское, это 'ru' независимо от source_lang источника (у балийских и
   // вьетнамских TG-карточек source_lang='en', хотя страница и карточка русские
   // — 3 из 60 живых RU-страниц объявляли 'en', противореча своему тексту).
-  const cyrName = /[А-Яа-яЁё]/.test(String(name || ''));
+  // Итог: inLanguage = язык страницы (см. правило выше).
   if (en) doc.inLanguage = 'en';
-  else if (cyrName) doc.inLanguage = 'ru';
-  else if (CYPRUS_PAGE_PATHS.has(cityCrumb(ev.city)?.path)) doc.inLanguage = 'ru';
-  else doc.inLanguage = langField || 'ru';
+  else doc.inLanguage = 'ru';
 
   // Хлебная крошка: Главная/Home > город (если распознан по ev.city) >
   // название события как в h1 статического блока. @graph — как у статей
@@ -8067,6 +8062,38 @@ async function main() {
   console.log(
     `  «город × месяц»: ${[...MONTH_PLAN.values()].reduce((n, a) => n + a.length, 0)} ячеек у ${MONTH_PLAN.size} городов`,
   );
+  // Снимок состава месяцев ДЛЯ SPA-блока «Другие месяцы»: ровно те ключи, для
+  // которых эта сборка записала страницы (RU — MONTH_READY, EN — те же ключи
+  // после EN-гейта, как в monthSiblingKeys). SPA не должен считать горизонт от
+  // new Date(): после смены месяца он вставлял бы ссылки на несуществующие
+  // страницы (404). Файл пишется КАЖДУЮ сборку — публикация gh-pages идёт с
+  // keep_files:false, иначе он пропадёт.
+  {
+    const monthReadyOut = {};
+    for (const c of CITY_PAGES) {
+      const keys = MONTH_READY.get(c.path) || [];
+      if (!keys.length) continue;
+      const sorted = [...keys].sort((a, b) =>
+        String(monthWindow(a)?.start || '').localeCompare(String(monthWindow(b)?.start || '')),
+      );
+      monthReadyOut[c.path] = {
+        ru: sorted,
+        en: sorted.filter(
+          (key) => monthCityEvents(events, c.path, key, 'en').length >= MONTH_MIN_EVENTS,
+        ),
+      };
+    }
+    mkdirSync(join(DIST, 'data'), { recursive: true });
+    writeFileSync(
+      join(DIST, 'data', 'month-ready.json'),
+      `${JSON.stringify(monthReadyOut, null, 2)}\n`,
+    );
+    console.log(
+      `  месяцы → /data/month-ready.json: ${Object.keys(monthReadyOut).length} городов / ${Object.values(
+        monthReadyOut,
+      ).reduce((n, v) => n + v.ru.length + v.en.length, 0)} пар`,
+    );
+  }
   console.log(
     `  категорий: ${categories.length}, ячеек «город × категория» (>=${MIN_CATEGORY_EVENTS}): ${cells.size}`,
   );
