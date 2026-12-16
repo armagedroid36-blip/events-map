@@ -18,6 +18,7 @@
 // DRY_RUN=1 — печать без вставки. ONLY_LIMIT=N — сколько страниц максимум разобрать.
 import { isQuotaError, quotaSkip } from './lib/quota.mjs'; // 402 по квоте — не красный прогон
 import { createClient } from '@supabase/supabase-js';
+import { extractCategory } from './category-llm.mjs';
 import { selectAll } from './db-rows.mjs';
 import { districtForBali, districtCenter, OUT_OF_BALI } from './bali-districts.mjs';
 import { cardAddressBali } from './bali-address.mjs';
@@ -59,7 +60,10 @@ const CAT_RULES = [
   [/exhib|gallery|art\b|museum|paint|craft|pottery/i, 'exhibition'],
   [/brunch|dinner|food|wine|tasting|bbq|cooking/i, 'food'],
   [/workshop|retreat|conference|summit|seminar|training|course|masterclass/i, 'conference'],
-  [/yoga|meditat|breath|sound healing|ecstatic|wellness|spa/i, 'lecture'],
+  // 1616: «yoga|meditat|breath|sound healing|…» уходило в 'lecture' (лекции) — 48 свежих
+  // карточек Megatix стояли в фильтре «Лекции» (йога, саунд-хилинг, ретриты). Категория
+  // «Йога и здоровье» = wellness; лекция — только для того, что LLM-судья не разобрал.
+  [/yoga|meditat|breath|sound healing|sound bath|ecstatic|wellness|spa|pilates|kirtan/i, 'wellness'],
   [/class|run|race|marathon|surf|fitness|tennis|football|padel|crossfit|swim/i, 'sport'],
   [/market|festival|fair|bazaar|carnival/i, 'festival'],
   [/\bquiz\b|trivia|game|board game|bingo|karaoke/i, 'games'],
@@ -101,10 +105,19 @@ export function isCommercialOffer(title) {
   return /\b(promo|promotion|sale|deals?|pay\s*day|discount|voucher|gift\s*card|membership|packages?|rentals?|unlimited\s+\d+\s+hours?|pass(es)?|tickets?|abonnement|abonement|subscription|standard\s+hour|claim\s+your)\b/i.test(String(title || ''));
 }
 
-function pickCategory(title) {
+export function pickCategory(title) {
   const t = String(title || '');
   for (const [re, id] of CAT_RULES) if (re.test(t)) return id;
-  return 'lecture';
+  // 1616: пустое совпадение больше НЕ равно «лекция»: судья категорий (category-llm)
+  // решает по названию, и только его отказ даёт фолбэк 'lecture'.
+  return null;
+}
+
+export async function resolveCategory(title, desc) {
+  const byRule = pickCategory(title);
+  if (byRule) return byRule;
+  const llm = await extractCategory(`${title || ''}. ${desc || ''}`, 'Бали');
+  return llm || 'lecture';
 }
 
 // ===== Утилиты =====
@@ -422,7 +435,7 @@ async function main() {
       address: cardAddressBali(addressText || place.name || null, cityLabel),
       lat: center.lat,
       lng: center.lng,
-      category_id: pickCategory(title),
+      category_id: await resolveCategory(title, desc || descFromFields),
       website: pageUrl,
       contact: null,
       photos: photo ? cleanPhotoList([photo]) : null,
