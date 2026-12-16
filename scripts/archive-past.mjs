@@ -86,10 +86,19 @@ async function main() {
     return;
   }
 
-  const { error } = await db.from('events').update({ status: 'archived' }).in('id', [...reasons.keys()]);
-  if (error) {
-    console.error('Ошибка архивации:', error.message);
-    process.exit(1);
+  // Пачками по 100 id: после долгой квоты 402 прошедших накапливаются тысячи, а
+  // один PATCH со всеми id даёт 400 Bad Request (URL длиннее лимита PostgREST).
+  // 16.12.2026: прогон 49699795281 упал на этом шаге («Ошибка архивации: Bad Request»).
+  const ids = [...reasons.keys()];
+  let archived = 0;
+  for (let i = 0; i < ids.length; i += 100) {
+    const chunk = ids.slice(i, i + 100);
+    const { error } = await db.from('events').update({ status: 'archived' }).in('id', chunk);
+    if (error) {
+      console.error('Ошибка архивации:', error.message);
+      process.exit(1);
+    }
+    archived += chunk.length;
   }
   const byStatusArchived = {};
   for (const why of reasons.values()) {

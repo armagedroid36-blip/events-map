@@ -45,7 +45,7 @@ let last = null;
 for (let i = 1; i <= 3; i++) {
   try {
     last = await probe();
-    if (last.status === 200) break;
+    if (last.status === 200 || last.status === 206) break;
   } catch (e) {
     last = { status: 0, body: String(e && e.message ? e.message : e), range: '' };
   }
@@ -53,7 +53,8 @@ for (let i = 1; i <= 3; i++) {
 }
 
 if (!last) die('нет ответа от REST');
-if (last.status === 200) {
+// PostgREST отдаёт 206 Partial Content, когда limit урезает выдачу — это живая база.
+if (last.status === 200 || last.status === 206) {
   const total = last.range.includes('/') ? last.range.split('/').pop() : '?';
   console.log(`ГЕЙТ БАЗЫ: OK, строк в events ${total}`);
   process.exit(0);
