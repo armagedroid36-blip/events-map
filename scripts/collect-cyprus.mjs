@@ -227,6 +227,57 @@ function cityRu(text) {
   return '';
 }
 
+// Канон-города Кипра (метка `city` карточки) и их латинские формы. В адресах
+// источника они пишутся как «Лимасол, Кипр», «Paphos», «Lemesos».
+const CANON_CITY_FORMS = [
+  ['Лимасол', ['лимасол', 'limassol', 'lemesos', 'лемесос']],
+  ['Никосия', ['никосия', 'nicosia', 'lefkosia', 'lefkosa', 'λευκωσία']],
+  ['Ларнака', ['ларнака', 'larnaca', 'larnaka', 'ларнака']],
+  ['Пафос', ['пафос', 'paphos', 'pafos', 'πάφος']],
+  ['Фамагуста', ['фамагуста', 'famagusta', 'ammochostos', 'αμμόχωστος']],
+  ['Ая-Напа', ['ая-напа', 'ая напа', 'ayia napa', 'agia napa', 'αγία νάπα']],
+  ['Протарас', ['протарас', 'protaras', 'πρωταράς']],
+  ['Паралимни', ['паралимни', 'paralimni', 'παραλίμνι']],
+  ['Полис', ['полис', 'polis', 'polis chrysochous', 'πόλις']],
+];
+
+/**
+ * Канон-города, НАЗВАННЫЕ в адресе карточки (арбитр метки города).
+ * Возвращает массив без повторов в порядке канона. Пустой массив = адрес
+ * город не называет (улика только в пине/площадке). Класс 16.12.2026: bz-адрес
+ * «Пафос» при метке «Лимасол» — метка по адресу.
+ */
+export function canonCitiesInAddress(address) {
+  const low = String(address || '').toLowerCase();
+  if (!low.trim()) return [];
+  const out = [];
+  for (const [canon, forms] of CANON_CITY_FORMS) {
+    const hit = forms.some((f) => {
+      let i = low.indexOf(f);
+      while (i !== -1) {
+        const before = i === 0 ? ' ' : low[i - 1];
+        const after = low[i + f.length] || ' ';
+        // Границы слова: «Полис» не должен ловиться внутри «Полисон», «Пафос» — в «Пафосский»
+        if (!/[a-zа-яёα-ω]/.test(before) && !/[a-zа-яёα-ω]/.test(after)) return true;
+        i = low.indexOf(f, i + 1);
+      }
+      return false;
+    });
+    if (hit) out.push(canon);
+  }
+  return out;
+}
+
+/**
+ * Спор метки с адресом: адрес называет РОВНО ОДИН канон-город, и это не метка
+ * карточки. Такой карточке нужен человек/страница источника (см. лог `[city-спор]`).
+ */
+export function addrCityConflict(city, address) {
+  const cur = String(city || '').split(',')[0].trim().toLowerCase();
+  const canon = canonCitiesInAddress(address);
+  return canon.length === 1 && canon[0].toLowerCase() !== cur ? canon[0] : '';
+}
+
 // ===== Язык текста по письменности =====
 // Агрегаторы (Cyprus Now) отдают греческие афиши под флагом 'en', а сборщик
 // копировал текст источника в RU-поля: и русская, и английская страница такого
@@ -950,6 +1001,20 @@ async function buildRow(src) {
       console.log(`  [city по точке] «${city}» (${dLabel}) -> «${byPoint}» (${dPoint}): ${String(src.title || '').slice(0, 50)}`);
       city = byPoint;
     }
+  }
+
+  // Класс 16.12.2026 (карточка bz «ментальная усталость от ИИ», 3fcd/40a4):
+  // источник отдал addressLocality «Пафос», но листинг шёл по городу limassol,
+  // а геокодер вернул дом в Лимасоле ⇒ город по точке согласился с ошибочным
+  // пином. НАЗНАЧИТЬ город по адресу НЕЛЬЗЯ: адрес в источниках Кипра бывает
+  // и ЯРЛЫКОМ агрегатора («Пафос, Кипр» у событий на площади Полиса —
+  // правка 1610), и ЧАСТЬЮ ИМЕНИ площадки («Famagusta Gate» в Никосии).
+  // Поэтому громкий лог `[city-спор]` для разбора, а не молчаливая смена метки.
+  const addrCanon = canonCitiesInAddress(src.address || '');
+  if (addrCanon.length === 1 && addrCanon[0] !== city) {
+    console.log(
+      `  [city-спор] метка «${city}», адрес называет «${addrCanon[0]}» (${String(src.address || '').slice(0, 50)}): ${String(src.title || '').slice(0, 50)}`,
+    );
   }
 
   const cat = (await extractCategory(src.description || src.title, src.catHint)) || src.category || 'festival';
