@@ -104,6 +104,102 @@ const TOPIC_RULES = [
   },
 ];
 
+// --- Кипр: не для туристов ---------------------------------------------------
+// На кипрской афише оставляем только события, интересные туристу/экспату.
+// Политика/госвласть, деловые конференции, внутренние дела местного сообщества
+// туристу не нужны. Правило работает ТОЛЬКО для событий Кипра.
+//
+// Текст перед проверкой нормализуется: NFD → снять диакритику (U+0300–U+036F)
+// → lowercase → финальная греческая сигма ς→σ. Без этого «Δήμου»/«Συμβουλίου»
+// с тоносом и заглавными не совпадают с греческими корнями.
+// ВАЖНО: в JS \w — только латиница/цифры, кириллицу и греческий он не берёт,
+// поэтому продолжения слов — \p{L}* (и флаг u обязателен).
+const CYPRUS_NOT_TOURIST = [
+  {
+    group: 'политика/госвласть',
+    re: /(?<!\p{L})(?:βουλευτ\p{L}*|δημαρχ\p{L}*|δημοτικ\p{L}*\s+(?:συμβουλ\p{L}*|συνεδρ\p{L}*)|συνεδριασ\p{L}*|πολιτικ\p{L}*|κομματ\p{L}*|υπουργ\p{L}*|πρωθυπουργ\p{L}*|ψηφοφορ\p{L}*|λαικη\s+συνελευση|εκλογ\p{L}*|αιρετ\p{L}*\s+αρχ\p{L}*)/iu,
+  },
+  {
+    group: 'политика/госвласть',
+    re: /(?<!\p{L})(?:депутат\p{L}*|мэр\p{L}*|выбор(?:ы|ов|ам|ах|ами)|голосовани\p{L}*|парти(?:я|и|ю|й|ей|ям|ях)|митинг\p{L}*|протестн\p{L}*\s+акци\p{L}*|пикет\p{L}*|референдум\p{L}*|законопроект\p{L}*|при[её]м\p{L}*\s+граждан|встреч\p{L}*\s+с\s+депутат\p{L}*|муниципальн\p{L}*\s+совет\p{L}*|совет\p{L}*\s+муниципалитет\p{L}*|молод[её]жн\p{L}*\s+совет\p{L}*|самоуправлени\p{L}*|общественн\p{L}*\s+слушан\p{L}*|сесси\p{L}*\s+совет\p{L}*)(?!\p{L})/iu,
+  },
+  {
+    group: 'политика/госвласть',
+    // «полит*» по-русски — кроме «политический театр/спектакль» (снимается до проверки)
+    re: /(?<!\p{L})политик\p{L}*(?!\p{L})/iu,
+  },
+  {
+    group: 'политика/госвласть',
+    re: /(?<![a-z\d])(?:deputy|mp|mayor|parliament\p{L}*|election\p{L}*|protest|rally|party\s+meeting|youth\s+council)(?![a-z\d])|municipal\s+council|council\s+(?:session|meeting)|public\s+hearing|referendum/i,
+  },
+  {
+    group: 'деловое/профессиональное',
+    re: /конференц\p{L}*|(?<![a-z])conference\p{L}*|summit|саммит\p{L}*|нетворкинг\p{L}*|networking|бизнес\p{L}*|(?<![a-z])business\p{L}*|(?<![a-z])tax(?:es|ation)?(?![a-z])|налогов\p{L}*|real\s+estate|недвижим\p{L}*|fintech|финтех\p{L}*|(?<![a-z])start(?:\s|-)?up|стартап\p{L}*|professional\s+services|(?<![a-z])invest(?:s|ed|ing|ment|ments|or|ors)?(?![a-z])|инвест\p{L}*|entrepreneur\p{L}*|предпринимател\p{L}*|coaching|коучинг\p{L}*|award\s+ceremony|церемони\p{L}*\s+награжден\p{L}*|chamber\s+of\s+commerce|(?<![a-z])cbc(?![a-z])|чембер\p{L}*|product\s+ecosystem|экосистем\p{L}*\s+продукт\p{L}*/iu,
+  },
+  {
+    group: 'местное сообщество',
+    re: /blood\s+drive|донорск\p{L}*|αιμοδοσ\p{L}*|parenting|родительств\p{L}*|школьн\p{L}*\s+конкурс\p{L}*|school\s+contest|цифровых\s+навык\p{L}*|digital\s+skills|55\+|пенсионер\p{L}*|(?<![a-z])residents(?![a-z])|(?<!\p{L})резидент\p{L}*|для\s+жителей|общин\p{L}*|творческ\p{L}*\s+лагер\p{L}*|creative\s+camp|community/iu,
+  },
+];
+
+// Исключения: темы искусства/культуры, которые НЕ считаем политикой/сообществом.
+const CYPRUS_NOT_TOURIST_EXCEPTIONS = [
+  /политическ\p{L}*\s+(?:театр\p{L}*|спектакл\p{L}*)/gu,
+  /πολιτικ\p{L}*\s+(?:θεατρ\p{L}*|παραστασ\p{L}*)/gu,
+  // «Материя и сообщество / Material and Community Exhibition» — выставка, а не дела общины
+  /community\s+(?:art\s+|arts\s+)?(?:exhibition|exhibit)\p{L}*/gu,
+  /matter\s+and\s+community/gu,
+  /матери[яи]\s+и\s+сообществ\p{L}*/gu,
+];
+
+/** Нормализация текста для кипрского правила: NFD → без диакритики → lowercase → ς→σ */
+function normMatch(s) {
+  return String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/ς/g, 'σ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Это событие Кипра? country='cyprus' ИЛИ город/название содержит Кипр/Cyprus/Κύπρος */
+export function isCyprusEvent(ev) {
+  const country = String(ev?.country || '').trim().toLowerCase();
+  if (country === 'cyprus' || country === 'кипр') return true;
+  const blob = normMatch([ev?.city, ev?.title_ru, ev?.title_en, ev?.title].filter(Boolean).join(' '));
+  return /кипр|cyprus|κυπρ/.test(blob);
+}
+
+function stripCyprusExceptions(text) {
+  let out = text;
+  for (const re of CYPRUS_NOT_TOURIST_EXCEPTIONS) out = out.replace(re, ' ');
+  return out;
+}
+
+/**
+ * Найти признак «не для туристов» в названии и в описании кипрской карточки.
+ * Возвращает { title, desc } — каждый null или { group, match }.
+ * Вердикт reject ставим только если сработало в НАЗВАНИИ (описание → review).
+ */
+export function detectCyprusNotTourist(ev) {
+  if (!isCyprusEvent(ev)) return { title: null, desc: null };
+  const scan = (fields) => {
+    const text = stripCyprusExceptions(
+      normMatch(fields.map((f) => ev?.[f] || '').join(' ')),
+    );
+    for (const rule of CYPRUS_NOT_TOURIST) {
+      const m = text.match(rule.re);
+      if (m) return { group: rule.group, match: m[0] };
+    }
+    return null;
+  };
+  return {
+    title: scan(['title_ru', 'title_en', 'title']),
+    desc: scan(['description_ru', 'description_en', 'description']),
+  };
+}
+
 /** Убрать экранирование и лишние пробелы для анализа */
 function norm(s) {
   return String(s || '').replace(/\s+/g, ' ').trim();
@@ -189,6 +285,21 @@ export function checkRules(ev) {
       return { verdict: 'reject', flags, reason: rule.why };
     }
     if (!reviewReason) reviewReason = inTitle || rule.verdict === 'review' ? rule.why : `${rule.why} (в описании)`;
+  }
+
+  // 2b. Кипр: не для туристов. В названии — отклоняем, только в описании — на
+  // проверку (концерт, где в описании упомянут муниципалитет как организатор,
+  // не должен теряться).
+  if (isCyprusEvent(ev)) {
+    const hit = detectCyprusNotTourist(ev);
+    if (hit.title) {
+      flags.push('not_tourist');
+      return { verdict: 'reject', flags, reason: 'не для туристов (Кипр)' };
+    }
+    if (hit.desc) {
+      flags.push('not_tourist');
+      if (!reviewReason) reviewReason = 'не для туристов (Кипр) — упоминание в описании';
+    }
   }
 
   // 3. Обязательные поля: без них карточка не работает на карте
