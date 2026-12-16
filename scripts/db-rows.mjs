@@ -76,6 +76,16 @@ function isTransient(message) {
  * @returns {Promise<any[]>}
  */
 export async function selectAll(db, table, columns, opts = {}) {
+  // Совместимость со старым вызовом selectAll('events', 'id,title') без клиента:
+  // раньше функция сама брала ключи из .env, теперь клиент передают первым аргументом.
+  // Без этого 5 ремонтных скриптов (1336, 1342, 1512, 1557, 1558) падали «db.from is not a function».
+  if (typeof db === 'string') {
+    const { createClient } = await import('@supabase/supabase-js');
+    opts = (columns && typeof columns === 'object') ? columns : (opts || {});
+    columns = table;
+    table = db;
+    db = createClient(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE, { auth: { persistSession: false } });
+  }
   const { order = 'id', ascending = true, filter, log } = opts;
   const build = (from) => {
     let query = db.from(table).select(columns);

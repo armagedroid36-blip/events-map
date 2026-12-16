@@ -50,8 +50,31 @@ const isStub = (a) => {
   return parts.length > 0 && parts.every(p => ['cyprus', 'кипр', 'κύπρος', 'kypros', 'unknown', 'n/a', '-', '—'].includes(p));
 };
 
+// id в таблице — uuid, а цели заданы 8-значным префиксом: `id=eq.<префикс>` даёт 400
+// «invalid input syntax for type uuid» (поймано 16.12). Поэтому один раз читаем живые
+// карточки и ищем по префиксу полного id, а в PATCH подставляем полный uuid.
+let _activeIds = null;
+async function resolveId(prefix) {
+  if (!_activeIds) {
+    _activeIds = new Map();
+    for (let from = 0; ; from += 1000) {
+      const r = await fetch(`${URL_}/rest/v1/events?status=eq.active&select=id&order=id.asc&limit=1000&offset=${from}`, { headers: H });
+      if (!r.ok) throw new Error(`GET ids ${r.status} ${(await r.text()).slice(0, 120)}`);
+      const page = await r.json();
+      for (const row of page) {
+        _activeIds.set(String(row.id).replace(/-/g, '').slice(0, 8), row.id);
+        _activeIds.set(row.id, row.id);
+      }
+      if (page.length < 1000) break;
+    }
+  }
+  return _activeIds.get(prefix) || null;
+}
+
 async function get(id) {
-  const r = await fetch(`${URL_}/rest/v1/events?id=eq.${id}&status=eq.active&select=id,city,address,title,start_date`, { headers: H });
+  const uuid = await resolveId(id);
+  if (!uuid) return null;
+  const r = await fetch(`${URL_}/rest/v1/events?id=eq.${uuid}&status=eq.active&select=id,city,address,title,start_date`, { headers: H });
   if (!r.ok) throw new Error(`GET ${r.status} ${(await r.text()).slice(0, 120)}`);
   const rows = await r.json();
   return rows[0] || null;
