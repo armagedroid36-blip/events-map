@@ -69,7 +69,7 @@ export default function CityToday({ path }: { path: CityPath }) {
   useEffect(() => {
     let alive = true;
     getApi()
-      .listEvents()
+      .listEvents(path)
       .then((list) => {
         if (alive) setEvents(list);
       })
@@ -79,7 +79,7 @@ export default function CityToday({ path }: { path: CityPath }) {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [path]);
 
   useEffect(() => {
     let alive = true;

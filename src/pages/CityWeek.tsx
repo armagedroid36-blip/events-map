@@ -77,7 +77,7 @@ export default function CityWeek({ path }: { path: CityPath }) {
   useEffect(() => {
     let alive = true;
     getApi()
-      .listEvents()
+      .listEvents(path)
       .then((list) => {
         if (alive) setEvents(list);
       })
@@ -87,7 +87,7 @@ export default function CityWeek({ path }: { path: CityPath }) {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [path]);
 
   const list = useMemo(() => {
     if (!events) return [];

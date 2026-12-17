@@ -426,7 +426,7 @@ export default function Home({
   // Загрузка данных из слоя данных
   async function loadData() {
     const api = getApi();
-    const [evs, cats] = await Promise.all([api.listEvents(), api.getCategories()]);
+    const [evs, cats] = await Promise.all([api.listEvents(pageCityPath), api.getCategories()]);
     setEvents(evs);
     setDataUnavailable(isLiveDataUnavailable());
     categoriesRef.current = cats;
@@ -469,6 +469,23 @@ export default function Home({
   const seoLang: 'ru' | 'en' = isEnPath(window.location.pathname) ? 'en' : 'ru';
   /** Путь города текущего маршрута (bali|da-nang|nha-trang) */
   const pageCityPath: CityPath | null = city ? (cityPath(city) as CityPath | null) : null;
+  // Какой снимок сейчас в состоянии events (город пути или выбранный в фильтре).
+  // Нужен, чтобы смена города пользователем догружала ТОЛЬКО другой снимок.
+  const snapCityRef = useRef<CityPath | null>(pageCityPath);
+  const snapSeqRef = useRef(0);
+  /** Догрузить снимок города (null — общий data/events.json) без перезагрузки страницы */
+  function loadSnapshotForCity(target: CityPath | null): void {
+    if (target === snapCityRef.current) return;
+    snapCityRef.current = target;
+    const seq = ++snapSeqRef.current;
+    getApi()
+      .listEvents(target)
+      .then((list) => {
+        // Поздний ответ прошлой смены города не должен перетереть новый выбор
+        if (seq === snapSeqRef.current) setEvents(list);
+      })
+      .catch(() => {});
+  }
   /** Счётчики ячеек «город × категория» по активному набору */
   const cells = useMemo(() => categoryCells(events), [events]);
   /** Категория маршрута (null — маршрут не категорийный или категории нет) */
@@ -757,7 +774,11 @@ export default function Home({
       // (~50 КБ gzip вместо 187 КБ общего). Не удалось — общий файл, как раньше.
       const prefetched = eventId ? await api.getPublicEvent(eventId).catch(() => null) : null;
       if (!alive) return;
-      const citySnap = eventId ? cityPath(prefetched?.city) : null;
+      // Городской снимок грузим не только на странице события: хабы /<city>/ и
+      // «город × категория» тоже берут снимок СВОЕГО города (pageCityPath), а не
+      // общий файл (1 421 карточка, 215 КБ gzip против ~40 КБ у города).
+      // Не удалось — общий файл, как раньше. Главная и «все города» — общий.
+      const citySnap = eventId ? cityPath(prefetched?.city) : pageCityPath;
       const [evs, cats] = await Promise.all([api.listEvents(citySnap), api.getCategories()]);
       if (!alive) return;
       setEvents(evs);
@@ -1207,6 +1228,10 @@ export default function Home({
   // Защита от гонок: geocodeCityRef помнит город последнего запроса.
   function handleCityCommit(city: string) {
     const c = city.trim();
+    // Снимок города: выбранный город → его data/events-<city>.json, пусто
+    // («все города») → общий data/events.json. Свободный ввод сюда не попадает
+    // (onCityCommit зовётся только на подтверждённом выборе и очистке поля).
+    loadSnapshotForCity(c ? cityPath(c) : null);
     if (!c) return;
     geocodeCityRef.current = c;
     import('../lib/geocode')
@@ -1225,6 +1250,8 @@ export default function Home({
   function resetFilters() {
     setFilters(DEFAULT_FILTERS);
     geocodeCityRef.current = '';
+    // Сброс города = «все города»: возвращаем общий снимок
+    loadSnapshotForCity(null);
   }
 
   // Выбор события: карточка + запись в историю просмотров + счётчик просмотров.

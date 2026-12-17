@@ -512,7 +512,12 @@ export default function FiltersPanel({
           ariaLabel={t('filters.city')}
           placeholder={t('filters.cityPlaceholder')}
           emptyLabel={t('filters.cityEmpty')}
-          onInput={(v) => set('city', v || undefined)}
+          onInput={(v) => {
+            set('city', v || undefined);
+            // Поле очищено = «все города»: сообщаем хабу, чтобы он вернул общий
+            // снимок (data/events.json). Свободный набор текста не трогает данные.
+            if (!v) onCityCommit?.('');
+          }}
           onPick={(city) => {
             const c = city.trim();
             set('city', c || undefined);

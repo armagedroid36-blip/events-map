@@ -114,7 +114,7 @@ export default function CityMonth({ path, monthKey }: { path: CityPath; monthKey
   useEffect(() => {
     let alive = true;
     getApi()
-      .listEvents()
+      .listEvents(path)
       .then((list) => {
         if (alive) setEvents(list);
       })
@@ -124,7 +124,7 @@ export default function CityMonth({ path, monthKey }: { path: CityPath; monthKey
     return () => {
       alive = false;
     };
-  }, []);
+  }, [path]);
 
   const { list, total } = useMemo(() => {
     if (!events || !window_) return { list: [] as EventItem[], total: 0 };
