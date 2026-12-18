@@ -1000,6 +1000,13 @@ export default function Home({
     !formOpen;
   const introShown = isMobile && !introGone && introPathEligible;
   const introActive = introShown && !introDismissed;
+  // Статический интро-оверлей пре-рендера уже содержит городской SEO-блок
+  // (scripts/seo-prerender.mjs: #seo-city-block внутри #seo-intro-static, beta
+  // 2.11): показываем его как есть и НЕ рисуем второй экран React — иначе
+  // повторная отрисовка большой картинки/абзаца отодвигает LCP на ~1 с после
+  // гидратации (LCP 5-6 с). Интерактив (кнопка «Открыть карту», скролл) даёт
+  // boot-скрипт оверлея + Home (pointerdown внутри #seo-intro-static → загрузка).
+  const staticIntroInline = Boolean(document.querySelector('#seo-intro-static #seo-city-block'));
 
   // СТРАНИЦА СОБЫТИЯ (/event/…, /en/event/…), beta 1.18.
   // introActive на этих путях всегда false (introEligiblePath их исключает),
@@ -1326,7 +1333,7 @@ export default function Home({
           >
             <Header onOpenForm={() => setFormOpen(true)} />
           </div>
-          {introShown && (
+          {introShown && !staticIntroInline && (
             <MobileMapIntro
               previewUrl={introPreview}
               leaving={introDismissed}
@@ -1513,7 +1520,7 @@ export default function Home({
 
       {/* Мобильный интро-экран: статичный скриншот карты + баннер с кнопкой.
           Пока он на экране — живая карта не смонтирована (см. выше). */}
-      {introShown && (
+      {introShown && !staticIntroInline && (
         <MobileMapIntro
           previewUrl={introPreview}
           leaving={introDismissed}

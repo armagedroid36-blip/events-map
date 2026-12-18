@@ -391,6 +391,15 @@ export function keepSeoBlocksForIntro(): void {
       eventFirstBlock = el;
       return;
     }
+    // Городской блок уже вложен в статический интро-оверлей (пре-рендер кладёт
+    // его в .intro-scroll → .seo-intro-slot): ОСТАВЛЯЕМ на месте — он нарисован
+    // из первичного HTML и служит LCP-элементом; SPA-интро при этом не рисуется
+    // (Home: staticIntroInline), поэтому дублей h1 нет. Удаляет его
+    // dropIntroSeoBlocks, когда интро закрыто.
+    if (introActive && el.id === 'seo-city-block' && el.closest('#seo-intro-static')) {
+      el.setAttribute('data-intro-inline', '1');
+      return;
+    }
     if (introActive && KEEP_IDS.includes(`#${el.id}`)) {
       kept.push(el);
       return;
@@ -444,6 +453,10 @@ export function attachIntroSeoBlocks(): void {
  *  Исключение — блок главной: его контент нужен панели десктопа, поэтому он
  *  переезжает в #seo-home-panel (скрытую до решения Home). */
 export function dropIntroSeoBlocks(): void {
+  // Блок, оставшийся в статическом интро-оверлее (data-intro-inline): после
+  // закрытия интро его убираем — SPA рисует свой городской блок (h1 один).
+  document.querySelectorAll('#seo-intro-static [data-intro-inline]').forEach((el) => el.remove());
+  hideStaticIntro();
   const holder = document.getElementById(INTRO_KEEP_ID);
   if (!holder) return;
   const homeBlock = holder.querySelector('#seo-home-block');
