@@ -2657,12 +2657,14 @@ function citySeoHtml(seo, evs, categoriesHtml = '', cityPathKey = '', restEvs = 
   // категорий (нет посадки «город × категория») и «не попавшие в ближайшие 8»
   // остаются сиротами (найдено аудитом 25.09.2026: кипрская Influence
   // Conference в Пафосе).
+  const restLines = [];
   if (Array.isArray(restEvs) && restEvs.length) {
     const restWhere = seo.h1.replace(/^(?:Мероприятия и события|События)\s+/, '');
-    // <section class="seo-more"> — якорь для content-visibility в интро-слоте
-    // (offscreen-часть не считает layout): контент и все ссылки остаются в HTML.
-    lines.push('  <section class="seo-more">');
-    lines.push(`  <h2>Остальные события ${esc(restWhere)} (${restEvs.length})</h2>`, '  <ul>');
+    // <section class="seo-more"> — в самом КОНЦЕ блока и в контейнере с
+    // content-visibility:auto (см. ниже): блок не в первом экране, браузер не
+    // раскладывает его, пока вьюпорт не подъехал.
+    restLines.push('  <section class="seo-more">');
+    restLines.push(`  <h2>Остальные события ${esc(restWhere)} (${restEvs.length})</h2>`, '  <ul>');
     for (const ev of restEvs) {
       const sd = nextOccurrenceDate(ev, TODAY_ISO);
       const url = `${SITE_URL}/event/${ev.id}/${eventSlug(ev, 'ru')}/`;
@@ -2670,9 +2672,9 @@ function citySeoHtml(seo, evs, categoriesHtml = '', cityPathKey = '', restEvs = 
       const parts = [];
       if (sd) parts.push(`<time datetime="${esc(sd)}">${esc(ruDate(sd))}</time>`);
       if (name) parts.push(`<a href="${esc(url)}">${esc(name)}</a>`);
-      lines.push(`    <li>${parts.join(' — ')}</li>`);
+      restLines.push(`    <li>${parts.join(' — ')}</li>`);
     }
-    lines.push('  </ul>', '  </section>');
+    restLines.push('  </ul>', '  </section>');
   }
   // Перелинковка направлений (хаб↔хаб): с городов ЮВА — одна контекстная
   // ссылка на афишу Кипра, с Кипра — на три города. Ссылки относительные, как
@@ -2690,6 +2692,15 @@ function citySeoHtml(seo, evs, categoriesHtml = '', cityPathKey = '', restEvs = 
   }
   lines.push('  <h2>Частые вопросы</h2>', faq);
   if (categoriesHtml) lines.push(categoriesHtml);
+  // «Остальные события <город>» — последним в блоке и в контейнере с
+  // content-visibility:auto: поддерево на десятки тысяч px не участвует в
+  // layout/paint, пока не подъедет к вьюпорту (в интро-слое — styleLayout
+  // 1-2,8 с на телефоне). Разметка, ссылки и текст остаются в HTML/DOM.
+  if (restLines.length) {
+    lines.push('  <div class="seo-more-wrap" style="content-visibility:auto;contain-intrinsic-size:auto 800px">');
+    lines.push(...restLines);
+    lines.push('  </div>');
+  }
   lines.push('</div>', '');
   return lines.join('\n');
 }
@@ -3014,11 +3025,11 @@ function citySeoHtmlEn(seo, evs, categoriesHtml = '', cityPathKey = '', restEvs 
   }
   // Остальные события (сверх первых MAX_CITY_EVENTS) — входящие ссылки для
   // событий редких категорий и тех, что не попали в «Upcoming» (см. citySeoHtml).
+  const restLinesEn = [];
   if (Array.isArray(restEvs) && restEvs.length) {
     const restWhere = seo.h1.replace(/^(?:Events and things to do in|Events in)\s+/, '');
-    // <section class="seo-more"> — якорь для content-visibility в интро-слоте
-    lines.push('  <section class="seo-more">');
-    lines.push(`  <h2>More events in ${esc(restWhere)} (${restEvs.length})</h2>`, '  <ul>');
+    restLinesEn.push('  <section class="seo-more">');
+    restLinesEn.push(`  <h2>More events in ${esc(restWhere)} (${restEvs.length})</h2>`, '  <ul>');
     for (const ev of restEvs) {
       const sd = nextOccurrenceDate(ev, TODAY_ISO);
       const url = `${SITE_URL}/en/event/${ev.id}/${eventSlug(ev, 'en')}/`;
@@ -3026,9 +3037,9 @@ function citySeoHtmlEn(seo, evs, categoriesHtml = '', cityPathKey = '', restEvs 
       const parts = [];
       if (sd) parts.push(`<time datetime="${esc(sd)}">${esc(enDate(sd))}</time>`);
       if (name) parts.push(`<a href="${esc(url)}">${esc(name)}</a>`);
-      lines.push(`    <li>${parts.join(' — ')}</li>`);
+      restLinesEn.push(`    <li>${parts.join(' — ')}</li>`);
     }
-    lines.push('  </ul>', '  </section>');
+    restLinesEn.push('  </ul>', '  </section>');
   }
   // Перелинковка направлений (см. citySeoHtml): EN-версии городов ↔ /en/cyprus/.
   const otherCitiesEn =
@@ -3044,6 +3055,11 @@ function citySeoHtmlEn(seo, evs, categoriesHtml = '', cityPathKey = '', restEvs 
   }
   lines.push('  <h2>FAQ</h2>', faq);
   if (categoriesHtml) lines.push(categoriesHtml);
+  if (restLinesEn.length) {
+    lines.push('  <div class="seo-more-wrap" style="content-visibility:auto;contain-intrinsic-size:auto 800px">');
+    lines.push(...restLinesEn);
+    lines.push('  </div>');
+  }
   lines.push('</div>', '');
   return lines.join('\n');
 }

@@ -924,7 +924,10 @@ export default function Home({
     };
     function insideIntro(e: Event): boolean {
       const target = e.target;
-      return target instanceof Element && target.closest('[data-map-intro]') !== null;
+      return (
+        target instanceof Element &&
+        target.closest('[data-map-intro], #seo-intro-static, #seo-intro-slot') !== null
+      );
     }
     function onPointer(e: Event): void {
       if (insideIntro(e)) start();
@@ -939,16 +942,14 @@ export default function Home({
     document.addEventListener('keydown', onPointer, true);
     document.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', onResize);
-    frameId = window.requestAnimationFrame(() => {
-      const firstFrame = performance.now();
-      const idleCb = () => {
-        const wait = 2500 - (performance.now() - firstFrame);
-        if (wait > 0) waitId = window.setTimeout(start, wait);
-        else start();
-      };
-      if (typeof window.requestIdleCallback === 'function') idleId = window.requestIdleCallback(idleCb, { timeout: 3000 });
-      else waitId = window.setTimeout(start, 2500);
-    });
+    // Фаза 1 CWV (beta 2.11): автозагрузка снимка «простой после первого кадра»
+    // УБРАНА. Она срабатывала через 2,5 с ПОСЛЕ первого кадра — ровно в окне
+    // замера Lighthouse: 318-карточный снимок качался и фильтровался на главном
+    // потоке (Script Evaluation 800+ мс, TBT 500-900 мс), а интро-экрану эти
+    // данные не нужны — он показывает статический блок #seo-city-block.
+    // Теперь снимок грузится только по действию пользователя: pointerdown/
+    // keydown/scroll в интро-слое (кнопка «Открыть карту») или переход на
+    // десктопную ширину (resize). См. критерии промпта 143.
 
     return () => {
       alive = false;
