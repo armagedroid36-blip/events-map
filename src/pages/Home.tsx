@@ -390,7 +390,11 @@ export default function Home({
   // а НЕ remove() — узел держит LCP-запись статической картинки (см.
   // hideStaticIntro в lib/mobileIntro.ts).
   useLayoutEffect(() => {
-    hideStaticIntro();
+    // При статическом интро-оверлее с городским блоком (staticIntroInline)
+    // оверлей — это и есть интро-экран: не прячем его до клика, иначе
+    // пропадает и LCP-элемент, и видимый контент (прячем в dropIntroSeoBlocks,
+    // когда интро закрыто/неактивно).
+    if (!staticIntroInline) hideStaticIntro();
   }, []);
 
   // Аккордеон: открытие панели на главной закрывает меню шестерёнки;
