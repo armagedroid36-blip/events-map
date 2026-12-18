@@ -1,13 +1,15 @@
-import { StrictMode } from 'react';
-import { createRoot } from 'react-dom/client';
-// Словарь языка страницы грузится лениво (beta 1.21): в бандл попадает только
-// ru.ts ИЛИ en.ts, а не оба. Монтируемся после инициализации i18next — первый
-// рендер по-прежнему сразу на нужном языке.
-import { loadI18n } from './i18n';
+// Точка входа SPA. Сам React/App/i18n грузятся ЛЕНИВО (beta 2.11):
+// на мобильном интро-экране хаба (статический оверлей пре-рендера с городским
+// SEO-блоком) первый экран целиком рисуется из первичного HTML — h1, абзац,
+// «Ближайшие события», FAQ и ссылки лежат в #seo-intro-static. Раньше здесь же
+// исполнялся весь бандл (React + i18n + App), и Lighthouse видел Script
+// Evaluation ~0,8-1 с и TBT 500-900 мс до первого экрана.
+// Теперь на таком экране монтирование откладывается до первого действия
+// пользователя (тап/клик/скролл в интро, кнопка «Открыть карту», переход на
+// десктопную ширину); на всех прочих страницах и на десктопе boot() идёт сразу,
+// как раньше.
 import './index.css';
-import App from './App';
-import { AuthProvider } from './lib/auth';
-import { keepSeoBlocksForIntro, noteStaticBlocks } from './lib/mobileIntro';
+import { isMobileIntroActive, keepSeoBlocksForIntro, noteStaticBlocks } from './lib/mobileIntro';
 import { noteSeoAliasMap } from './lib/seo';
 
 // Статические SEO-блоки кладёт в HTML пре-рендер (scripts/seo-prerender.mjs):
@@ -27,9 +29,8 @@ import { noteSeoAliasMap } from './lib/seo';
 //
 // ИСКЛЮЧЕНИЕ — мобильный интро-экран: краулер Googlebot smartphone ходит на
 // ~411px с пустым localStorage, а SPA в этом режиме не рисует ни городской
-// блок, ни главный. Тогда блоки главной/города не удаляются, а переезжают в
-// скрытый контейнер в конце <body> (см. lib/mobileIntro.ts) — Home удаляет их,
-// как только интро закрыто.
+// блок, ни главный. Городской блок при этом лежит прямо в статическом
+// оверлее (#seo-intro-static, пре-рендер beta 2.11) и остаётся на месте.
 //
 // Ещё одно исключение — посадочные «город × категория»: пре-рендер публикует их
 // по снимку БД, и SPA обязан согласовать свой гейт с фактом публикации, иначе
@@ -42,34 +43,56 @@ noteSeoAliasMap();
 noteStaticBlocks();
 keepSeoBlocksForIntro();
 
-// СТРАНИЦА СОБЫТИЯ (/event/<id>/…, /en/event/<id>/…): карточка рисуется первым
-// же рендером, и ей нужны и список категорий (подпись категории в фактах), и
-// полный объект события (описание/фото/серия — в снимке их нет). Оба запроса
-// стартуют ЗДЕСЬ, до загрузки чанка Home: иначе они начинаются только после
-// снимка событий (t≈1,7 с), категории отвечают ~2,5 с и карточка/LCP уезжают
-// за 6 с (замер Lighthouse mobile на beta 1.18). Home ждёт ТЕ ЖЕ промисы —
-// кэш в lib/api.ts (категории) и карта незавершённых запросов события, поэтому
-// двойных сетевых вызовов нет.
-const eventWarmMatch = /^\/(?:en\/)?event\/([^/?#]+)/.exec(window.location.pathname);
-if (eventWarmMatch) {
-  const eventId = decodeURIComponent(eventWarmMatch[1]);
-  void import('./lib/api')
-    .then(({ getApi }) => {
-      const api = getApi();
-      // Полный объект события нужен первым: из него Home узнаёт город и качает
-      // компактный снимок СВОЕГО города (data/events-<city>.json, ~50 КБ gzip)
-      // вместо общего файла на 187 КБ. Категории приезжают тем же снимком.
-      void api.getPublicEvent(eventId).catch(() => {});
-    })
-    .catch(() => {});
-}
+/** Мобильный интро-хаб, у которого городской блок уже в статическом оверлее:
+ *  React до первого действия пользователя не монтируем. */
+const staticInlineIntro =
+  isMobileIntroActive() && Boolean(document.querySelector('#seo-intro-static #seo-city-block'));
 
-void loadI18n()
-  .catch(() => {
-    // Словарь не загрузился (сеть/CDN) — монтируемся как есть: лучше показать
-    // интерфейс с ключами, чем пустой экран.
-  })
-  .then(() => {
+let booted = false;
+
+function boot(): void {
+  if (booted) return;
+  booted = true;
+
+  // СТРАНИЦА СОБЫТИЯ (/event/<id>/…, /en/event/<id>/…): карточка рисуется первым
+  // же рендером, и ей нужны и список категорий (подпись категории в фактах), и
+  // полный объект события (описание/фото/серия — в снимке их нет). Оба запроса
+  // стартуют ЗДЕСЬ, до загрузки чанка Home: иначе они начинаются только после
+  // снимка событий (t≈1,7 с), категории отвечают ~2,5 с и карточка/LCP уезжают
+  // за 6 с (замер Lighthouse mobile на beta 1.18). Home ждёт ТЕ ЖЕ промисы —
+  // кэш в lib/api.ts (категории) и карта незавершённых запросов события, поэтому
+  // двойных сетевых вызовов нет.
+  const eventWarmMatch = /^\/(?:en\/)?event\/([^/?#]+)/.exec(window.location.pathname);
+  if (eventWarmMatch) {
+    const eventId = decodeURIComponent(eventWarmMatch[1]);
+    void import('./lib/api')
+      .then(({ getApi }) => {
+        const api = getApi();
+        // Полный объект события нужен первым: из него Home узнаёт город и качает
+        // компактный снимок СВОЕГО города (data/events-<city>.json, ~50 КБ gzip)
+        // вместо общего файла на 187 КБ. Категории приезжают тем же снимком.
+        void api.getPublicEvent(eventId).catch(() => {});
+      })
+      .catch(() => {});
+  }
+
+  void (async () => {
+    // Словарь языка страницы грузится лениво (beta 1.21): в бандл попадает только
+    // ru.ts ИЛИ en.ts, а не оба. Монтируемся после инициализации i18next — первый
+    // рендер по-прежнему сразу на нужном языке.
+    try {
+      const { loadI18n } = await import('./i18n');
+      await loadI18n();
+    } catch {
+      // Словарь не загрузился (сеть/CDN) — монтируемся как есть: лучше показать
+      // интерфейс с ключами, чем пустой экран.
+    }
+    const [{ StrictMode }, { createRoot }, { default: App }, { AuthProvider }] = await Promise.all([
+      import('react'),
+      import('react-dom/client'),
+      import('./App'),
+      import('./lib/auth'),
+    ]);
     createRoot(document.getElementById('root')!).render(
       <StrictMode>
         <AuthProvider>
@@ -77,7 +100,44 @@ void loadI18n()
         </AuthProvider>
       </StrictMode>,
     );
-  });
+  })();
+}
+
+if (staticInlineIntro) {
+  // Boot по первому действию пользователя в интро-оверлее (тап/клавиша/скролл),
+  // по кнопке «Открыть карту» (boot-скрипт оверлея шлёт map-intro-open) или при
+  // переходе на десктопную ширину.
+  const cleanup = () => {
+    document.removeEventListener('pointerdown', onAct, true);
+    document.removeEventListener('keydown', onAct, true);
+    document.removeEventListener('scroll', onAct, true);
+    window.removeEventListener('map-intro-open', start);
+    window.removeEventListener('resize', onResize);
+  };
+  const start = () => {
+    cleanup();
+    boot();
+  };
+  function onAct(e: Event): void {
+    const t = e.target;
+    if (t instanceof Element) {
+      if (t.closest('#seo-intro-static, #seo-intro-slot, [data-map-intro]')) start();
+    } else {
+      // scroll целится в документ/окно — считаем действием в интро
+      start();
+    }
+  }
+  function onResize(): void {
+    if (!window.matchMedia('(max-width: 767px)').matches) start();
+  }
+  document.addEventListener('pointerdown', onAct, true);
+  document.addEventListener('keydown', onAct, true);
+  document.addEventListener('scroll', onAct, true);
+  window.addEventListener('map-intro-open', start);
+  window.addEventListener('resize', onResize);
+} else {
+  boot();
+}
 
 // Service worker (push-уведомления) — только production. Путь абсолютный от
 // корня: на вложенных чистых URL (/event/<id>/...) относительная регистрация
