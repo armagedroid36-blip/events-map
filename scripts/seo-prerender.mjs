@@ -2697,7 +2697,7 @@ function citySeoHtml(seo, evs, categoriesHtml = '', cityPathKey = '', restEvs = 
   // layout/paint, пока не подъедет к вьюпорту (в интро-слое — styleLayout
   // 1-2,8 с на телефоне). Разметка, ссылки и текст остаются в HTML/DOM.
   if (restLines.length) {
-    lines.push('  <div class="seo-more-wrap" style="content-visibility:auto;contain-intrinsic-size:auto 800px">');
+    lines.push('  <div class="seo-more-wrap">');
     lines.push(...restLines);
     lines.push('  </div>');
   }
@@ -3056,7 +3056,7 @@ function citySeoHtmlEn(seo, evs, categoriesHtml = '', cityPathKey = '', restEvs 
   lines.push('  <h2>FAQ</h2>', faq);
   if (categoriesHtml) lines.push(categoriesHtml);
   if (restLinesEn.length) {
-    lines.push('  <div class="seo-more-wrap" style="content-visibility:auto;contain-intrinsic-size:auto 800px">');
+    lines.push('  <div class="seo-more-wrap">');
     lines.push(...restLinesEn);
     lines.push('  </div>');
   }

@@ -573,9 +573,21 @@ body > #seo-event-block a:hover {
 }
 
 /* Offscreen-часть статического SEO-блока не участвует в layout/paint, пока не
-   подъедет к вьюпорту: на /bali/ список «Остальные события» — это ~170 <li>
-   и ~5300 px высоты (styleLayout 1 000+ мс на слабом телефоне). Ни display:none,
-   ни удаления из DOM нет: ссылки остаются в HTML и в DOM для краулера. */
+   подъедет к вьюпорту: на /bali/ список «Остальные события» — это ~300 <li>
+   и ~10 000-15 000 px высоты (Style & Layout 1-5 с на слабом телефоне). Ни
+   display:none, ни удаления из DOM нет: ссылки остаются в HTML и в DOM для
+   краулера.
+   ВАЖНО (beta 2.11): до гидратации #seo-city-block лежит прямо в <body> (после
+   #root) и Chrome считает хвост «рядом с вьюпортом» — content-visibility:auto
+   тогда раскладывает все 300-400 ссылок. Вне интро-слота хвост скрыт от
+   раскладки полностью (hidden) — пользователю он и не нужен до скролла; в
+   слоте интро — auto: браузер разложит список, только когда до него
+   доскроллят. */
+.seo-more-wrap {
+  content-visibility: hidden;
+  contain-intrinsic-size: auto 800px;
+}
+#seo-intro-slot .seo-more-wrap,
 #seo-intro-slot .seo-more,
 #seo-intro-slot details,
 #seo-intro-slot .seo-category-links {
