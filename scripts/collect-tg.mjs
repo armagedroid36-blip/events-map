@@ -327,6 +327,8 @@ function isHookLine(s) {
  *  расследование Detectit …» → «Детективное расследование Detectit». */
 const INVITE_LINE = /^(?:приглаша(?:ю|ем)|приходите|приезжайте|присоединяйтесь)(?:\s+вас)?\s+(?:в|на|во)\s+(?<rest>.{4,})$/iu;
 const INVITE_START = new RegExp(`^(приглаша(?:ю|ем)|приходите|приезжайте|присоединяйтесь)${WEND}`, 'iu');
+/** Строка-приглашение, оборванная тире/двоеточием: «приглашает на занятие -» — название ниже */
+const INVITE_NEXT_START = new RegExp(`^(приглаша(?:ю|ем|ет)|приходите|приезжайте|присоединяйтесь)${WEND}`, 'iu');
 function titleFromInvite(s) {
   const t = String(s || '').trim();
   // Имя в кавычках («За пределами слов») — самый надёжный признак названия:
@@ -410,6 +412,22 @@ export function extractTitle(text) {
         if (!DANGLING_TAIL.test(cand) && !CONTINUES.test(cand)) break;
       }
       cand = cand.replace(DANGLING_TAIL, '').replace(/[:—–]+$/u, '').trim() || cand;
+    }
+
+    // Строка 1 = имя студии/площадки, строка 2 = «приглашает на занятие -», название
+    // события — на строке ПОСЛЕ приглашения («ХУДОЖЕСТВЕННОЕ МОДЕЛИРОВАНИЕ (3D Art)»).
+    // Без этого title = имя площадки (класс 1647: 8e886e37, ca273fcc).
+    {
+      const nx = lines.slice(i + 1, i + 4).map(clean).filter(Boolean);
+      if (
+        nx.length >= 2 &&
+        INVITE_NEXT_START.test(nx[0]) &&
+        /[-–—:]\s*$/u.test(nx[0]) &&
+        nx[1].length >= 8 && nx[1].length <= 70 &&
+        !SERVICE_LINE.test(nx[1]) && !GREETING_ONLY.test(nx[1].replace(/[\s!,.…:)\-–—]+$/u, ''))
+      ) {
+        cand = nx[1];
+      }
     }
 
     const out = cand.charAt(0).toUpperCase() + cand.slice(1, 120);
@@ -916,6 +934,13 @@ async function main() {
       for (const post of posts) {
         if (inserted >= MAX_EVENTS) break;
         if (!post.pid || !post.text) continue;
+        // Страховка «страница поста уже собрана»: при смене/правке title ключ
+        // title|start_date не находит старую карточку и тот же пост вставился бы
+        // второй раз (питфол 1647: Set sites строился, но нигде не читался).
+        if (sites.has(`https://t.me/${post.pid}`)) {
+          console.log(`  - ${post.pid}: страница уже собрана — пропуск`);
+          continue;
+        }
         const cleanText = decodeEntities(post.text);
 
         // Событие должно содержать дату в будущем. Сначала regex (дёшево, для
