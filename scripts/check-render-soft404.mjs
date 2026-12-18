@@ -138,6 +138,19 @@ function dumpDom(browser, url, tag) {
   return { ok: true, dom };
 }
 
+/** href из <link rel="canonical"> без зависимости от порядка атрибутов
+ *  (SPA может пересобрать тег с href раньше rel — 18.12.2026 гейт краснел
+ *  «нет canonical» на /bali/cinema/, хотя canonical в DOM был). */
+function canonicalHref(dom) {
+  const tags = dom.match(/<link\b[^>]*>/gi) || [];
+  for (const tag of tags) {
+    if (!/\brel\s*=\s*["']?canonical/i.test(tag)) continue;
+    const m = tag.match(/\bhref\s*=\s*"([^"]*)"/i) || tag.match(/\bhref\s*=\s*'([^']*)'/i);
+    if (m) return m[1];
+  }
+  return '';
+}
+
 /** Проблемы одной страницы: тексты-заглушки + (для снимков) паритет со статикой */
 function inspect(dom, url, legacyNames, alias = false) {
   const problems = [];
@@ -150,8 +163,7 @@ function inspect(dom, url, legacyNames, alias = false) {
   const h1Text = h1 ? h1[1].replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim() : '';
   if (alias) {
     // Алиас: canonical обязан вести на ЖИВУЮ цель, а не на сам алиас.
-    const canonical = dom.match(/<link[^>]+rel="canonical"[^>]+href="([^"]+)"/i);
-    const canon = canonical ? canonical[1] : '';
+    const canon = canonicalHref(dom);
     result.canonical = canon;
     // Цель — из карты #seo-alias-map, которую пишет пре-рендер: aliasTo у
     // посадочной «город × категория», ru/en у алиаса события.
@@ -165,8 +177,10 @@ function inspect(dom, url, legacyNames, alias = false) {
         /* карту не разобрали — проверим хотя бы «canonical не на себя» */
       }
     }
-    if (!canon) problems.push('нет canonical');
-    else {
+    if (!canon) {
+      problems.push('нет canonical');
+      notes.push(`в DOM ${dom.length} байт, <link rel=canonical> нет; h1: «${h1Text.slice(0, 60)}»`);
+    } else {
       let samePath = false;
       try {
         samePath = decodeURIComponent(new URL(canon).pathname) === decodeURIComponent(new URL(url).pathname);
@@ -189,8 +203,7 @@ function inspect(dom, url, legacyNames, alias = false) {
       });
       if (!hit) problems.push(`<h1> не совпадает с названием события: «${h1Text.slice(0, 80)}»`);
     }
-    const canonical = dom.match(/<link[^>]+rel="canonical"[^>]+href="([^"]+)"/i);
-    const canon = canonical ? canonical[1] : '';
+    const canon = canonicalHref(dom);
     if (!canon) problems.push('нет canonical');
     else {
       // Сравниваем путь адреса; origin — только при проверке прода (на

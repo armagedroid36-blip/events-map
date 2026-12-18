@@ -491,11 +491,16 @@ export function applyHomeMeta(): void {
  */
 export function applyGenericMeta(): void {
   const en = isEnPath(window.location.pathname);
+  // Страница-алиас #seo-alias-map: канонический адрес берётся из карты и НЕ
+  // снимается базовой метой. Гонка гидратации (мета применена до данных
+  // ячейки) иначе оставляла алиас без canonical — гейт рендера краснел
+  // «нет canonical» на /bali/cinema/ (прогоны 493-496, 18.12.2026).
+  const aliasCanonical = categoryAliasCanonical(window.location.pathname);
   apply({
     title: en ? BASE_TITLE_EN : BASE_TITLE,
     description: en ? BASE_DESCRIPTION_EN : BASE_DESCRIPTION,
     lang: en ? 'en' : 'ru',
-    canonical: null,
+    canonical: aliasCanonical,
     og: null,
     hreflang: null,
   });

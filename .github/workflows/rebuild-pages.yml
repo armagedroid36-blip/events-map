@@ -323,7 +323,9 @@ jobs:
       # сбои); оба валят шаг: молча публиковать такое нельзя.
       - name: Гейт «резолв SPA по sitemap»
         shell: bash
-        run: node scripts/check-sitemap-resolve.mjs
+        # Вывод в файл (tee) + артефакт ниже: без этого причина падения гейта
+        # не видна (логи шагов анонимно 403, build-log пишется только сборкой).
+        run: node scripts/check-sitemap-resolve.mjs 2>&1 | tee gate-resolve.log
         env:
           VITE_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
@@ -343,11 +345,25 @@ jobs:
             if curl -sf -o /dev/null "http://127.0.0.1:8123/"; then break; fi
             sleep 1
           done
-          node scripts/check-render-soft404.mjs --base http://127.0.0.1:8123
+          # tee: полный вывод (цели + вердикты) в артефакт gate-logs; код выхода
+          # node сохраняется (bash -o pipefail).
+          node scripts/check-render-soft404.mjs --base http://127.0.0.1:8123 2>&1 | tee gate-render.log
         env:
           # Раннеры GitHub держат Chrome в /usr/bin/google-chrome; путь можно
           # переопределить через RENDER_BROWSER (Edge на Windows, chromium).
           RENDER_BROWSER: ${{ vars.RENDER_BROWSER }}
+
+      # Логи обоих гейтов — ВСЕГДА (даже когда гейт красный): логи шагов по API
+      # отдают 403, а падения 493-496 (18.12.2026) нельзя было разобрать.
+      - name: Артефакт логов гейтов (рендер + резолв)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-logs
+          path: |
+            gate-render.log
+            gate-resolve.log
+          if-no-files-found: ignore
 
       # Оповещаем Яндекс и Bing о свежих страницах (IndexNow): новые события,
       # карточки и посадочные попадают в очередь обхода в тот же день.
