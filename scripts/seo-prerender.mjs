@@ -2425,7 +2425,16 @@ function renderPage(baseHtml, meta) {
     );
   }
   out = out.replace(/<\/head>/i, `${lines.join('\n')}\n  </head>`);
-  if (meta.bodySeo) {
+  const hasIntroStatic = Boolean(
+    meta.introPreview && existsSync(join(ROOT, 'public', meta.introPreview)),
+  );
+  // Городской SEO-блок хаба уходит ВНУТРЬ статического интро-оверлея (см.
+  // staticIntroHtml): тогда h1/абзац/ссылки рисуются из первичного HTML, а не
+  // после React-монтирования (LCP на /nicosia/ был 5,5-6,9 с: render delay
+  // 4,8 с — блок переезжал в слот только после гидратации).
+  const cityBlockIntoIntro =
+    hasIntroStatic && typeof meta.bodySeo === 'string' && meta.bodySeo.includes('id="seo-city-block"');
+  if (meta.bodySeo && !cityBlockIntoIntro) {
     out = out.replace(/<div id="root"><\/div>/i, () => `<div id="root"></div>\n${meta.bodySeo}`);
   }
   // Мобильное интро хабов (главная и города; только они передают
@@ -2434,10 +2443,11 @@ function renderPage(baseHtml, meta) {
   // стирал статику в момент монтирования, из-за чего LCP-элементом становилась
   // картинка React-интро на ~1 136 мс (прогон 133). Теперь картинка стоит в
   // первичном HTML, а SPA снимает оверлей своим коммитом (MobileMapIntro).
-  if (meta.introPreview && existsSync(join(ROOT, 'public', meta.introPreview))) {
+  if (hasIntroStatic) {
     out = out.replace(
       /<body([^>]*)>/i,
-      (m, attrs) => `<body${attrs}>\n${staticIntroHtml(meta.introPreview, lang)}`,
+      (m, attrs) =>
+        `<body${attrs}>\n${staticIntroHtml(meta.introPreview, lang, cityBlockIntoIntro ? meta.bodySeo : '')}`,
     );
   }
   return out;
@@ -2897,7 +2907,7 @@ const MAP_INTRO_TEXT = {
  * Внутри — крошечный fail-safe скрипт: если бандл не загрузился/упал, кнопка
  * всё равно снимает оверлей и пишет тот же localStorage-ключ, что SPA.
  */
-export function staticIntroHtml(previewUrl, lang = 'ru') {
+export function staticIntroHtml(previewUrl, lang = 'ru', innerHtml = '') {
   const t = MAP_INTRO_TEXT[lang === 'en' ? 'en' : 'ru'];
   // beta 1.17: на 412 px превью 780 px избыточно — srcset 480w/828w, src прежний.
   const previewSmall = previewUrl.replace(/\.webp$/, '-480.webp');
@@ -2918,6 +2928,21 @@ export function staticIntroHtml(previewUrl, lang = 'ru') {
   ].join('');
   return [
     '<div id="seo-intro-static" data-intro-static>',
+    // Статический SEO-блок города (если передан) лежит прямо в прокручиваемой
+    // зоне интро: h1/абзац/ссылки видны и краулеру, и как LCP-элемент из
+    // первичного HTML, без ожидания React (SPA потом переносит этот же узел
+    // в свой слот). Геометрия — как у MobileMapIntro (7.5rem сверху, 15rem
+    // снизу под баннер).
+    ...(innerHtml
+      ? [
+          '  <div class="intro-scroll">',
+          '    <div class="seo-intro-slot" style="padding-top:calc(7.5rem + env(safe-area-inset-top, 0px));padding-bottom:calc(15rem + env(safe-area-inset-bottom, 0px))">',
+          innerHtml,
+          '    </div>',
+          '  </div>',
+          '  <div class="intro-fade" style="bottom:15rem"></div>',
+        ]
+      : []),
     `  <div class="intro-banner" style="min-height:15rem;padding-bottom:calc(1.25rem + env(safe-area-inset-bottom, 0px))">`,
     `    <img data-static-intro class="seo-intro-static-bg" src="${esc(previewUrl)}" srcset="${esc(previewSmall)} 480w, ${esc(previewUrl)} 828w" sizes="100vw" alt="${esc(t.imgAlt)}" fetchpriority="high" decoding="async" />`,
     '    <div class="intro-banner-shade"></div>',
