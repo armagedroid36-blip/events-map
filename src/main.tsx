@@ -41,6 +41,14 @@ import { noteSeoAliasMap } from './lib/seo';
 // её ДО удаления статических блоков.
 noteSeoAliasMap();
 noteStaticBlocks();
+/** Категорийная посадочная «город × категория» на мобильной ширине (beta 2.12):
+ *  #seo-category-block — первый экран до первого действия пользователя. Флаг
+ *  считаем ДО keepSeoBlocksForIntro(): на десктопе она блок удаляет, на ≤767px
+ *  оставляет (data-intro-inline) — см. mobileIntro.ts. От map_intro_dismissed_v1
+ *  не зависит (этот ключ управляет интро-хабом). */
+const staticInlineCategory =
+  window.matchMedia('(max-width: 767px)').matches &&
+  document.getElementById('seo-category-block') !== null;
 keepSeoBlocksForIntro();
 
 /** Мобильный интро-хаб, у которого городской блок уже в статическом оверлее:
@@ -100,13 +108,18 @@ function boot(): void {
         </AuthProvider>
       </StrictMode>,
     );
+    // Категорийная посадочная: статический блок-первый экран снимаем ПОСЛЕ
+    // первого рендера SPA (пока React не смонтирован, блок — единственный h1 и
+    // контент страницы; синхронное удаление на pointerdown убивало бы клик по
+    // ссылке события). Дальше SPA рисует свой h1 и панель.
+    document.querySelectorAll('#seo-category-block[data-intro-inline]').forEach((el) => el.remove());
   })();
 }
 
-if (staticInlineIntro) {
-  // Boot по первому действию пользователя в интро-оверлее (тап/клавиша/скролл),
-  // по кнопке «Открыть карту» (boot-скрипт оверлея шлёт map-intro-open) или при
-  // переходе на десктопную ширину.
+if (staticInlineIntro || staticInlineCategory) {
+  // Boot по первому действию пользователя в статическом блоке-первом экране
+  // (тап/клавиша/скролл), по кнопке «Открыть карту» (map-intro-open от
+  // boot-скрипта оверлея/категории) или при переходе на десктопную ширину.
   const cleanup = () => {
     document.removeEventListener('pointerdown', onAct, true);
     document.removeEventListener('keydown', onAct, true);
@@ -121,9 +134,13 @@ if (staticInlineIntro) {
   function onAct(e: Event): void {
     const t = e.target;
     if (t instanceof Element) {
-      if (t.closest('#seo-intro-static, #seo-intro-slot, [data-map-intro]')) start();
+      // Хаб — действие в интро-оверлее; категория — действие в её статическом блоке.
+      const hit = staticInlineIntro
+        ? t.closest('#seo-intro-static, #seo-intro-slot, [data-map-intro]')
+        : t.closest('#seo-category-block');
+      if (hit) start();
     } else {
-      // scroll целится в документ/окно — считаем действием в интро
+      // scroll целится в документ/окно — считаем действием на первом экране
       start();
     }
   }

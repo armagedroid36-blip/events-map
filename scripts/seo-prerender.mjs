@@ -2907,6 +2907,11 @@ const MAP_INTRO_TEXT = {
  * Внутри — крошечный fail-safe скрипт: если бандл не загрузился/упал, кнопка
  * всё равно снимает оверлей и пишет тот же localStorage-ключ, что SPA.
  */
+/** Классы кнопки «Открыть карту» — одни и те же в статическом интро-оверлее
+ *  хабов и в статическом блоке категорийной посадочной (beta 2.12). */
+export const INTRO_OPEN_BTN_CLASS =
+  'mt-4 self-start rounded-full bg-[#E66343] px-6 py-3 text-base font-semibold text-white shadow-[0_8px_24px_rgba(230,99,67,0.45)] transition hover:bg-[#d4553a] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white';
+
 export function staticIntroHtml(previewUrl, lang = 'ru', innerHtml = '') {
   const t = MAP_INTRO_TEXT[lang === 'en' ? 'en' : 'ru'];
   // beta 1.17: на 412 px превью 780 px избыточно — srcset 480w/828w, src прежний.
@@ -2948,7 +2953,7 @@ export function staticIntroHtml(previewUrl, lang = 'ru', innerHtml = '') {
     '    <div class="intro-banner-shade"></div>',
     `    <h2 class="max-w-[19rem] text-[23px] font-extrabold leading-tight tracking-tight text-white drop-shadow-md">${esc(t.title)}</h2>`,
     `    <p class="mt-2 max-w-[19rem] text-[14px] leading-snug text-white/90 drop-shadow">${esc(t.subtitle)}</p>`,
-    `    <button type="button" data-intro-open class="mt-4 self-start rounded-full bg-[#E66343] px-6 py-3 text-base font-semibold text-white shadow-[0_8px_24px_rgba(230,99,67,0.45)] transition hover:bg-[#d4553a] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">${esc(t.open)}</button>`,
+    `    <button type="button" data-intro-open class="${INTRO_OPEN_BTN_CLASS}">${esc(t.open)}</button>`,
     '  </div>',
     `  <script>${boot}</script>`,
     '</div>',
@@ -6210,6 +6215,10 @@ function categorySeoHtml(cell, lang, cells) {
     `  <p class="seo-updated">${
       en ? 'Updated' : 'Афиша обновлена'
     }: <time datetime="${TODAY_ISO}">${en ? enDate(TODAY_ISO) : ruDate(TODAY_ISO)}</time></p>`,
+    // Кнопка «Открыть карту» (beta 2.12): на мобильной ширине (#seo-category-block
+    // до первого действия — первый экран, SPA в main.tsx отложен) — вход в карту.
+    // Текст и классы — как у кнопки статического интро-оверлея хабов.
+    `  <p class="seo-category-open"><button type="button" data-intro-open class="${INTRO_OPEN_BTN_CLASS}">${esc(MAP_INTRO_TEXT[en ? 'en' : 'ru'].open)}</button></p>`,
   ];
   // Полный список активных событий ячейки: своя дата ближайшего вхождения,
   // ссылка на карточку СВОЕГО языка (обе версии сгенерированы пре-рендером —
@@ -6258,7 +6267,20 @@ function categorySeoHtml(cell, lang, cells) {
     lines.push('  </ul>');
   }
   lines.push(`  <h2>${en ? 'FAQ' : 'Частые вопросы'}</h2>`, faq);
-  lines.push('</div>', '');
+  // Fail-safe кнопки (beta 2.12): на ≤767px по клику шлём map-intro-open —
+  // тот же сигнал, что у интро-оверлея хабов; SPA подписан на него (main.tsx)
+  // и монтируется. Ключ localStorage map_intro_dismissed_v1 здесь НЕ пишем:
+  // он управляет интро-хабом. На десктопе скрипт ничего не делает.
+  const openBtnBoot = [
+    '(function(){var el=document.getElementById("seo-category-block");if(!el)return;',
+    'var mobile=false;try{mobile=window.matchMedia("(max-width: 767px)").matches;}catch(e){}',
+    'if(!mobile)return;',
+    'var btn=el.querySelector("[data-intro-open]");if(!btn)return;',
+    'btn.addEventListener("click",function(ev){ev.preventDefault();',
+    'try{window.dispatchEvent(new CustomEvent("map-intro-open"));}catch(e){}',
+    '});})();',
+  ].join('');
+  lines.push(`  <script>${openBtnBoot}</script>`, '</div>', '');
   return lines.join('\n');
 }
 
