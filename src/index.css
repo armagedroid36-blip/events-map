@@ -668,3 +668,56 @@ body > #seo-event-block a:hover {
     display: none;
   }
 }
+
+/* Категорийная посадочная «город × категория» на мобильной ширине (beta 2.12):
+   статический #seo-category-block — первый экран до первого действия
+   пользователя (SPA отложен в main.tsx, #root на это время скрыт). Только
+   чтение/вид блока: заголовок, интро, список событий, FAQ, кнопка «Открыть
+   карту». На десктопе блок удаляется синхронно при загрузке модуля SPA. */
+body > #seo-category-block {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 1rem 1.25rem 3rem;
+  font-size: 1rem;
+  line-height: 1.55;
+  color: #1a1a1a;
+}
+body > #seo-category-block h1 {
+  font-size: 1.5rem;
+  font-weight: 800;
+  line-height: 1.2;
+  margin: 0.25rem 0 0.75rem;
+}
+body > #seo-category-block h2 {
+  font-size: 1.125rem;
+  font-weight: 700;
+  margin: 1.5rem 0 0.5rem;
+}
+body > #seo-category-block p {
+  margin: 0.5rem 0;
+}
+body > #seo-category-block ul {
+  list-style: disc;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: 0.375rem;
+}
+body > #seo-category-block a {
+  color: #1a1a1a;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+body > #seo-category-block .seo-updated {
+  color: #6b7280;
+  font-size: 0.875rem;
+}
+body > #seo-category-block details {
+  margin: 0.5rem 0;
+}
+body > #seo-category-block summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+body > #seo-category-block .seo-category-open {
+  margin: 1rem 0 0;
+}

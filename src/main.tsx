@@ -62,6 +62,11 @@ function boot(): void {
   if (booted) return;
   booted = true;
 
+  // Категорийная посадочная: #root на время первого экрана скрыт (см. ниже) —
+  // возвращаем контейнер SPA перед монтированием.
+  const rootEl = document.getElementById('root');
+  if (rootEl && rootEl.style.display === 'none') rootEl.style.display = '';
+
   // СТРАНИЦА СОБЫТИЯ (/event/<id>/…, /en/event/<id>/…): карточка рисуется первым
   // же рендером, и ей нужны и список категорий (подпись категории в фактах), и
   // полный объект события (описание/фото/серия — в снимке их нет). Оба запроса
@@ -114,6 +119,14 @@ function boot(): void {
     // ссылке события). Дальше SPA рисует свой h1 и панель.
     document.querySelectorAll('#seo-category-block[data-intro-inline]').forEach((el) => el.remove());
   })();
+}
+
+// #root по умолчанию height:100% (index.css) и, будучи пустым, занимал бы
+// первую вьюпорту целиком — статический блок уезжал ниже фолда. Прячем пустой
+// контейнер до boot(); boot() возвращает display перед рендером.
+if (staticInlineCategory) {
+  const rootEl = document.getElementById('root');
+  if (rootEl) rootEl.style.display = 'none';
 }
 
 if (staticInlineIntro || staticInlineCategory) {
