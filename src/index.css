@@ -721,3 +721,13 @@ body > #seo-category-block summary {
 body > #seo-category-block .seo-category-open {
   margin: 1rem 0 0;
 }
+
+/* Пустой #root (height:100%) на мобильной категорийной посадочной занимал бы
+   первую вьюпорту и статический #seo-category-block уезжал под фолд: правило
+   снимает его с первого кадра (без layout shift). Когда boot() убирает
+   статический блок, селектор :has перестаёт действовать и #root виден. */
+@media (max-width: 767px) {
+  body:has(> #seo-category-block) > #root {
+    display: none;
+  }
+}

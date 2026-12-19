@@ -62,11 +62,6 @@ function boot(): void {
   if (booted) return;
   booted = true;
 
-  // Категорийная посадочная: #root на время первого экрана скрыт (см. ниже) —
-  // возвращаем контейнер SPA перед монтированием.
-  const rootEl = document.getElementById('root');
-  if (rootEl && rootEl.style.display === 'none') rootEl.style.display = '';
-
   // СТРАНИЦА СОБЫТИЯ (/event/<id>/…, /en/event/<id>/…): карточка рисуется первым
   // же рендером, и ей нужны и список категорий (подпись категории в фактах), и
   // полный объект события (описание/фото/серия — в снимке их нет). Оба запроса
@@ -121,13 +116,11 @@ function boot(): void {
   })();
 }
 
-// #root по умолчанию height:100% (index.css) и, будучи пустым, занимал бы
-// первую вьюпорту целиком — статический блок уезжал ниже фолда. Прячем пустой
-// контейнер до boot(); boot() возвращает display перед рендером.
-if (staticInlineCategory) {
-  const rootEl = document.getElementById('root');
-  if (rootEl) rootEl.style.display = 'none';
-}
+// (#root на мобильной категорийной посадочной скрыт правилом CSS
+// body:has(> #seo-category-block) > #root в index.css — с первого кадра, без
+// скачка раскладки: правило само перестаёт действовать, когда boot() убирает
+// статический блок. Inline display:none здесь давал CLS 1.0/NO_LCP — блок
+// сначала стоял под пустым #root на height:100%, потом прыгал вверх.)
 
 if (staticInlineIntro || staticInlineCategory) {
   // Boot по первому действию пользователя в статическом блоке-первом экране
