@@ -11,6 +11,7 @@
 // (scripts/dedupe-events.mjs) — логика не копипастится.
 
 export const STOP = new Set(['festival', 'фестиваль', 'day', 'night', 'the', 'and', 'for', 'with', 'from', '2026', '2027',
+  'new', 'year', 'years', 'eve', 'новогодняя', 'новогодний', 'новогоднее', 'новый', 'год', // новогодние шаблоны: «New Years Eve Party at <клуб>» / «Новогодняя вечеринка в <клуб>» (Bordello ↔ Notes Live, 20.12.2026); GENERIC в liveDupeMatch не участвует — overlap() зовёт words()
   'для', 'день', 'ночь', 'при', 'как', 'или', 'это', 'bali', 'кипр', 'cyprus', 'international', 'международный',
   // «Что это за событие» и месяц: не доказывают, что событие ОДНО.
   // Без них разные фильмы одного кинотеатра склеивались («Кинопоказ Gran Torino
