@@ -10,6 +10,8 @@ export default {
     title: 'Events for travelers and expats',
     subtitle: 'Concerts, parties, yoga, markets and meetups — Bali, Da Nang, Nha Trang, Cyprus',
     open: 'Open the map',
+    // First-screen button of date landing pages (month/week/today, beta 2.13): no map there — 'Open the lineup'.
+    openLineup: 'Open the lineup',
     // Mobile first screen of an event page (beta 1.18): the live map is not
     // mounted until this button is tapped.
     showMap: 'Show the map',

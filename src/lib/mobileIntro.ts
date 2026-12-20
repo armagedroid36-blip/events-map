@@ -200,6 +200,16 @@ export const SEO_BLOCK_SELECTOR =
  *  (страницы, где интро вообще показывается: главная и города) */
 const KEEP_IDS = ['#seo-home-block', '#seo-city-block'];
 
+/** id статических блоков-первых экранов, которые на ≤767px остаются в DOM
+ *  (data-intro-inline) до первого действия пользователя (main.tsx откладывает
+ *  boot SPA): категорийные посадочные и датовые (месяц/неделя/сегодня). */
+export const inlineFirstScreenIds = [
+  'seo-category-block',
+  'seo-month-block',
+  'seo-week-block',
+  'seo-today-block',
+];
+
 /** Путь главной без хвостового слэша (как cleanPath в Header.tsx: '/en/' → '/en').
  *  Только на главной бренд шапки — h1, поэтому только здесь понижается h1
  *  перенесённого блока главной. */
@@ -404,12 +414,15 @@ export function keepSeoBlocksForIntro(): void {
       kept.push(el);
       return;
     }
-    // Категорийная посадочная на мобильной ширине (beta 2.12): #seo-category-block
-    // остаётся ПЕРВЫМ ЭКРАНОМ до первого действия пользователя — React в main.tsx
-    // отложен (staticInlineCategory), SPA снимает блок после монтирования (boot()).
-    // Ключ map_intro_dismissed_v1 тут не при чём: отложенный boot категории от
-    // него не зависит (условие — только ширина ≤767px и наличие блока).
-    if (el.id === 'seo-category-block' && window.matchMedia('(max-width: 767px)').matches) {
+    // Посадочные с блоком-первым экраном на мобильной ширине (beta 2.12–2.13):
+    // #seo-category-block, #seo-month-block, #seo-week-block, #seo-today-block
+    // остаются ПЕРВЫМ ЭКРАНОМ до первого действия пользователя — React в
+    // main.tsx отложен (staticInlineCategory), SPA снимает блок после
+    // монтирования (boot()). Ключ map_intro_dismissed_v1 тут не при чём:
+    // отложенный boot не от него зависит (условие — ширина ≤767px и блок).
+    // BETA 2.13: то же для датовых посадочных (месяц/неделя/сегодня) —
+    // статический блок остаётся первым экраном до первого действия SPA.
+    if (inlineFirstScreenIds.includes(el.id) && window.matchMedia('(max-width: 767px)').matches) {
       el.setAttribute('data-intro-inline', '1');
       return;
     }

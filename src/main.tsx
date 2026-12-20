@@ -9,7 +9,12 @@
 // десктопную ширину); на всех прочих страницах и на десктопе boot() идёт сразу,
 // как раньше.
 import './index.css';
-import { isMobileIntroActive, keepSeoBlocksForIntro, noteStaticBlocks } from './lib/mobileIntro';
+import {
+  inlineFirstScreenIds,
+  isMobileIntroActive,
+  keepSeoBlocksForIntro,
+  noteStaticBlocks,
+} from './lib/mobileIntro';
 import { noteSeoAliasMap } from './lib/seo';
 
 // Статические SEO-блоки кладёт в HTML пре-рендер (scripts/seo-prerender.mjs):
@@ -46,9 +51,10 @@ noteStaticBlocks();
  *  считаем ДО keepSeoBlocksForIntro(): на десктопе она блок удаляет, на ≤767px
  *  оставляет (data-intro-inline) — см. mobileIntro.ts. От map_intro_dismissed_v1
  *  не зависит (этот ключ управляет интро-хабом). */
+const INLINE_FIRST_SCREEN_SELECTOR = inlineFirstScreenIds.map((id) => `#${id}`).join(', ');
 const staticInlineCategory =
   window.matchMedia('(max-width: 767px)').matches &&
-  document.getElementById('seo-category-block') !== null;
+  document.querySelector(INLINE_FIRST_SCREEN_SELECTOR) !== null;
 keepSeoBlocksForIntro();
 
 /** Мобильный интро-хаб, у которого городской блок уже в статическом оверлее:
@@ -112,7 +118,9 @@ function boot(): void {
     // первого рендера SPA (пока React не смонтирован, блок — единственный h1 и
     // контент страницы; синхронное удаление на pointerdown убивало бы клик по
     // ссылке события). Дальше SPA рисует свой h1 и панель.
-    document.querySelectorAll('#seo-category-block[data-intro-inline]').forEach((el) => el.remove());
+    document
+      .querySelectorAll(inlineFirstScreenIds.map((id) => `#${id}[data-intro-inline]`).join(', '))
+      .forEach((el) => el.remove());
   })();
 }
 
@@ -143,7 +151,7 @@ if (staticInlineIntro || staticInlineCategory) {
       // Хаб — действие в интро-оверлее; категория — действие в её статическом блоке.
       const hit = staticInlineIntro
         ? t.closest('#seo-intro-static, #seo-intro-slot, [data-map-intro]')
-        : t.closest('#seo-category-block');
+        : t.closest(INLINE_FIRST_SCREEN_SELECTOR);
       if (hit) start();
     } else {
       // scroll целится в документ/окно — считаем действием на первом экране

@@ -669,12 +669,14 @@ body > #seo-event-block a:hover {
   }
 }
 
-/* Категорийная посадочная «город × категория» на мобильной ширине (beta 2.12):
-   статический #seo-category-block — первый экран до первого действия
-   пользователя (SPA отложен в main.tsx, #root на это время скрыт). Только
-   чтение/вид блока: заголовок, интро, список событий, FAQ, кнопка «Открыть
-   карту». На десктопе блок удаляется синхронно при загрузке модуля SPA. */
-body > #seo-category-block {
+/* Статические блоки-первые экраны (beta 2.12–2.13): категорийная посадочная
+   «город × категория» (#seo-category-block) и датовые посадочные
+   (#seo-month-block, #seo-week-block, #seo-today-block). На ширине ≤767px до
+   первого действия пользователя SPA отложен (main.tsx), #root скрыт, блок —
+   первый экран: заголовок, интро, список событий, FAQ, кнопка «Открыть
+   карту»/«Открыть афишу». На десктопе блок удаляется синхронно при загрузке
+   модуля SPA. */
+body > :is(#seo-category-block, #seo-month-block, #seo-week-block, #seo-today-block) {
   max-width: 46rem;
   margin: 0 auto;
   padding: 1rem 1.25rem 3rem;
@@ -682,52 +684,55 @@ body > #seo-category-block {
   line-height: 1.55;
   color: #1a1a1a;
 }
-body > #seo-category-block h1 {
+body > :is(#seo-category-block, #seo-month-block, #seo-week-block, #seo-today-block) h1 {
   font-size: 1.5rem;
   font-weight: 800;
   line-height: 1.2;
   margin: 0.25rem 0 0.75rem;
 }
-body > #seo-category-block h2 {
+body > :is(#seo-category-block, #seo-month-block, #seo-week-block, #seo-today-block) h2 {
   font-size: 1.125rem;
   font-weight: 700;
   margin: 1.5rem 0 0.5rem;
 }
-body > #seo-category-block p {
+body > :is(#seo-category-block, #seo-month-block, #seo-week-block, #seo-today-block) p {
   margin: 0.5rem 0;
 }
-body > #seo-category-block ul {
+body > :is(#seo-category-block, #seo-month-block, #seo-week-block, #seo-today-block) ul {
   list-style: disc;
   padding-left: 1.25rem;
   display: grid;
   gap: 0.375rem;
 }
-body > #seo-category-block a {
+body > :is(#seo-category-block, #seo-month-block, #seo-week-block, #seo-today-block) a {
   color: #1a1a1a;
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-body > #seo-category-block .seo-updated {
+body > :is(#seo-category-block, #seo-month-block, #seo-week-block, #seo-today-block) :is(.seo-updated, .seo-today-date) {
   color: #6b7280;
   font-size: 0.875rem;
 }
-body > #seo-category-block details {
+body > :is(#seo-category-block, #seo-month-block, #seo-week-block, #seo-today-block) details {
   margin: 0.5rem 0;
 }
-body > #seo-category-block summary {
+body > :is(#seo-category-block, #seo-month-block, #seo-week-block, #seo-today-block) summary {
   font-weight: 600;
   cursor: pointer;
 }
-body > #seo-category-block .seo-category-open {
+body > :is(#seo-category-block, #seo-month-block, #seo-week-block, #seo-today-block) .seo-category-open {
   margin: 1rem 0 0;
 }
 
-/* Пустой #root (height:100%) на мобильной категорийной посадочной занимал бы
-   первую вьюпорту и статический #seo-category-block уезжал под фолд: правило
-   снимает его с первого кадра (без layout shift). Когда boot() убирает
-   статический блок, селектор :has перестаёт действовать и #root виден. */
+/* Пустой #root (height:100%) на мобильной посадочной с блоком-первым экраном
+   занимал бы первую вьюпорту и блок уезжал под фолд: правило снимает его с
+   первого кадра (без layout shift). Когда boot() убирает статический блок,
+   селектор :has перестаёт действовать и #root виден. */
 @media (max-width: 767px) {
-  body:has(> #seo-category-block) > #root {
+  body:has(> #seo-category-block) > #root,
+  body:has(> #seo-month-block) > #root,
+  body:has(> #seo-week-block) > #root,
+  body:has(> #seo-today-block) > #root {
     display: none;
   }
 }

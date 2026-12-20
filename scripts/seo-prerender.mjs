@@ -2912,6 +2912,34 @@ const MAP_INTRO_TEXT = {
 export const INTRO_OPEN_BTN_CLASS =
   'mt-4 self-start rounded-full bg-[#E66343] px-6 py-3 text-base font-semibold text-white shadow-[0_8px_24px_rgba(230,99,67,0.45)] transition hover:bg-[#d4553a] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white';
 
+/** Подпись кнопки первого экрана датовых посадочных (месяц/неделя/сегодня,
+ *  beta 2.13): карты на них нет — «Открыть афишу» / «Open the lineup», а не
+ *  «Открыть карту». Синхронно с mapIntro.openLineup в src/i18n/ru.ts|en.ts. */
+const DATE_OPEN_TEXT = { ru: 'Открыть афишу', en: 'Open the lineup' };
+
+/** Кнопка [data-intro-open] статического блока-первого экрана (beta 2.12+):
+ *  text — видимая подпись («Открыть карту» у категорийных, «Открыть афишу» у
+ *  датовых). */
+function introOpenButtonHtml(text) {
+  return `  <p class="seo-category-open"><button type="button" data-intro-open class="${INTRO_OPEN_BTN_CLASS}">${esc(text)}</button></p>`;
+}
+
+/** Fail-safe кнопки (beta 2.12): на ≤767px клик шлёт map-intro-open — на него
+ *  подписан SPA (main.tsx) и монтируется. Ключ localStorage
+ *  map_intro_dismissed_v1 НЕ пишется: он управляет интро-хабом. На десктопе
+ *  скрипт ничего не делает. blockId — id статического блока-первого экрана. */
+function introOpenBoot(blockId) {
+  return [
+    `(function(){var el=document.getElementById("${blockId}");if(!el)return;`,
+    'var mobile=false;try{mobile=window.matchMedia("(max-width: 767px)").matches;}catch(e){}',
+    'if(!mobile)return;',
+    'var btn=el.querySelector("[data-intro-open]");if(!btn)return;',
+    'btn.addEventListener("click",function(ev){ev.preventDefault();',
+    'try{window.dispatchEvent(new CustomEvent("map-intro-open"));}catch(e){}',
+    '});})();',
+  ].join('');
+}
+
 export function staticIntroHtml(previewUrl, lang = 'ru', innerHtml = '') {
   const t = MAP_INTRO_TEXT[lang === 'en' ? 'en' : 'ru'];
   // beta 1.17: на 412 px превью 780 px избыточно — srcset 480w/828w, src прежний.
@@ -6218,7 +6246,7 @@ function categorySeoHtml(cell, lang, cells) {
     // Кнопка «Открыть карту» (beta 2.12): на мобильной ширине (#seo-category-block
     // до первого действия — первый экран, SPA в main.tsx отложен) — вход в карту.
     // Текст и классы — как у кнопки статического интро-оверлея хабов.
-    `  <p class="seo-category-open"><button type="button" data-intro-open class="${INTRO_OPEN_BTN_CLASS}">${esc(MAP_INTRO_TEXT[en ? 'en' : 'ru'].open)}</button></p>`,
+    introOpenButtonHtml(MAP_INTRO_TEXT[en ? 'en' : 'ru'].open),
   ];
   // Полный список активных событий ячейки: своя дата ближайшего вхождения,
   // ссылка на карточку СВОЕГО языка (обе версии сгенерированы пре-рендером —
@@ -6267,20 +6295,7 @@ function categorySeoHtml(cell, lang, cells) {
     lines.push('  </ul>');
   }
   lines.push(`  <h2>${en ? 'FAQ' : 'Частые вопросы'}</h2>`, faq);
-  // Fail-safe кнопки (beta 2.12): на ≤767px по клику шлём map-intro-open —
-  // тот же сигнал, что у интро-оверлея хабов; SPA подписан на него (main.tsx)
-  // и монтируется. Ключ localStorage map_intro_dismissed_v1 здесь НЕ пишем:
-  // он управляет интро-хабом. На десктопе скрипт ничего не делает.
-  const openBtnBoot = [
-    '(function(){var el=document.getElementById("seo-category-block");if(!el)return;',
-    'var mobile=false;try{mobile=window.matchMedia("(max-width: 767px)").matches;}catch(e){}',
-    'if(!mobile)return;',
-    'var btn=el.querySelector("[data-intro-open]");if(!btn)return;',
-    'btn.addEventListener("click",function(ev){ev.preventDefault();',
-    'try{window.dispatchEvent(new CustomEvent("map-intro-open"));}catch(e){}',
-    '});})();',
-  ].join('');
-  lines.push(`  <script>${openBtnBoot}</script>`, '</div>', '');
+  lines.push(`  <script>${introOpenBoot('seo-category-block')}</script>`, '</div>', '');
   return lines.join('\n');
 }
 
@@ -6785,6 +6800,9 @@ function monthPageHtml({ cityPath, monthKey, lang, list, cells, catById, total, 
     `  <p class="seo-updated">${en ? 'Updated' : 'Афиша обновлена'}: <time datetime="${TODAY_ISO}">${esc(
       en ? enDate(TODAY_ISO) : ruDate(TODAY_ISO),
     )}</time></p>`,
+    // Кнопка первого экрана (beta 2.13): на ≤767px SPA отложен (main.tsx),
+    // блок — первый экран; кнопка шлёт map-intro-open через introOpenBoot.
+    introOpenButtonHtml(DATE_OPEN_TEXT[en ? 'en' : 'ru']),
     `  <h2>${esc(en ? `Events in ${label}` : `События в ${labelIn}`)}</h2>`,
     '  <ul>',
     ...rows,
@@ -6854,7 +6872,7 @@ function monthPageHtml({ cityPath, monthKey, lang, list, cells, catById, total, 
       '  </section>',
     );
   }
-  lines.push('</div>');
+  lines.push(`  <script>${introOpenBoot('seo-month-block')}</script>`, '</div>');
   return { html: lines.join('\n'), intro, faq };
 }
 
@@ -7116,6 +7134,8 @@ function weekPageHtml({ cityPath, lang, list, cells, catById }) {
     `  <p class="seo-updated">${en ? 'Data updated' : 'Данные обновлены'}: <time datetime="${TODAY_ISO}">${esc(
       en ? enDate(TODAY_ISO) : ruDate(TODAY_ISO),
     )}</time></p>`,
+    // Кнопка первого экрана (beta 2.13) — как у месячной посадочной.
+    introOpenButtonHtml(DATE_OPEN_TEXT[en ? 'en' : 'ru']),
     `  <h2>${esc(en ? `Events ${range}` : `События ${range}`)}</h2>`,
     '  <ul>',
     ...rows,
@@ -7140,6 +7160,7 @@ function weekPageHtml({ cityPath, lang, list, cells, catById }) {
     '  <section class="seo-week-faq">',
     ...faq.map(([q, a]) => `    <details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`),
     '  </section>',
+    `  <script>${introOpenBoot('seo-week-block')}</script>`,
     '</div>',
   );
   return { html: lines.join('\n'), intro: introParts.join(' '), faq };
@@ -7516,6 +7537,8 @@ function todayPageHtml({ cityPath, lang, list, upcoming, cells }) {
     `  <h1>${esc(en ? `Events today in ${name}` : `События сегодня: ${name}`)}</h1>`,
     `  <p class="seo-today-date">${en ? 'Data updated' : 'Данные обновлены'}: <time datetime="${TODAY_ISO}">${esc(date)}</time></p>`,
     `  <p>${esc(introParts.join(' '))}</p>`,
+    // Кнопка первого экрана (beta 2.13) — как у месячной/недельной.
+    introOpenButtonHtml(DATE_OPEN_TEXT[en ? 'en' : 'ru']),
   ];
   if (list.length) {
     lines.push(
@@ -7545,6 +7568,7 @@ function todayPageHtml({ cityPath, lang, list, upcoming, cells }) {
     '  <section class="seo-today-faq">',
     ...faq.map(([q, a]) => `    <details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`),
     '  </section>',
+    `  <script>${introOpenBoot('seo-today-block')}</script>`,
     '</div>',
   );
   return { html: lines.join('\n'), faq };
