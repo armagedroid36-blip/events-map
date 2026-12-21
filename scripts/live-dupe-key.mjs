@@ -189,12 +189,37 @@ export function overlap(a, b) {
 const UMBRELLA = /general admission|ενιαίο εισιτ|единый билет|day pass|full festival pass/i;
 export const isUmbrellaTicket = (e) => UMBRELLA.test(`${e.title || ''} ${e.title_ru || ''}`);
 
-/** Строгая проверка пары: причина склейки или null.
- *  Требуется тот же день и тот же город — вызывающий может группировать по dayKey(). */
+/** Класс «одно название — посимвольный префикс другого»: агрегатор дописывает к названию
+ *  описание/город, и overlap() не дотягивает до 3 значимых слов.
+ *  Кейсы: «Klirou Atovrisi 2027» ⊂ «Klirou Atovrisi 2027: горный беговой забег» (21.03.2027, 1695);
+ *  «Winter Wonderland» ⊂ «Winter Wonderland: Christmas Ballet Show in Limassol» (22.12.2026, 1697).
+ *  Короткий псевдоним обязан нести ≥2 значимых слова («Yoga» ⊂ «Yoga in the park» — не доказательство).
+ *  Калибровка 21.12.2026 по 1314 живым: 5 пар, 4 отсек гейт места, 1 настоящий дубль. */
+/** Сырые псевдонимы названия (без нормализации — нужна пунктуация, см. ниже). */
+const rawAliases = (r) => [r.title, r.title_ru, r.title_en]
+  .map((t) => String(t || '').toLowerCase().replace(/\s+/g, ' ').trim()).filter(Boolean);
+
+/** Хвост длинного названия начинается с разделителя: «Winter Wonderland» ⊂ «Winter Wonderland: Christmas…».
+ *  Без этого «женский завтрак» ⊂ «Женский завтрак и рисование нейрографики» (ZAI cafe ↔ Murmur, 1017 м,
+ *  12.10.2026) склеивались бы: там хвост — другое событие, а не уточнение названия. */
+const PREFIX_SEP = /^[\s]*[:;,|(\-–—]/;
+
+export function prefixName(a, b) {
+  for (const x of rawAliases(a)) for (const y of rawAliases(b)) {
+    if (!x || !y || x === y) continue;
+    const [s, l] = x.length <= y.length ? [x, y] : [y, x];
+    if (words(s).length < 2) continue;
+    if (l.startsWith(s) && PREFIX_SEP.test(l.slice(s.length))) return `${s} ⊂ ${l}`;
+  }
+  return null;
+}
+
 export function liveDupeMatch(a, b) {
   if (isUmbrellaTicket(a) !== isUmbrellaTicket(b)) return null;
   if (dayKey(a) !== dayKey(b)) return null;
-  if (overlap(a, b) < 3) return null;
+  const ov = overlap(a, b);
+  const pre = ov < 3 ? prefixName(a, b) : null;
+  if (ov < 3 && !pre) return null;
   // Время начала решает, дубль это или разные сеансы на одной площадке (кейс 23.11.2026:
   // «Christmas Films at Ayia Napa Marina» 17:00 ↔ «Рождественская деревня …» 11:00 —
   // одно и то же место и общие слова, но разные события; без этой ветки шаг дедупа
