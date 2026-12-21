@@ -26,14 +26,12 @@ import type { CityPath } from '../lib/address';
 import { nextOccurrenceDate } from '../lib/recurrence';
 import { eventPageHref } from '../lib/slug';
 import { applyWeekMeta, enDate, ruDate } from '../lib/seo';
+import { cityTodayIso } from '../lib/localToday';
 import type { EventItem } from '../lib/types';
 
 const WEEK_MIN_EVENTS = 3;
 const WEEK_LIST_LIMIT = 50;
 
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
-}
 function addDaysIso(iso: string, n: number): string {
   const [y, m, d] = iso.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
@@ -73,6 +71,9 @@ export default function CityWeek({ path }: { path: CityPath }) {
   const { i18n } = useTranslation();
   const en = i18n.language.startsWith('en');
   const [events, setEvents] = useState<EventItem[] | null>(null);
+  // «Сегодня» — локальная дата города из маршрута (не UTC браузера):
+  // окно недели [cityToday; +6] совпадает с пре-рендером.
+  const today = cityTodayIso(path);
 
   useEffect(() => {
     let alive = true;
@@ -91,7 +92,7 @@ export default function CityWeek({ path }: { path: CityPath }) {
 
   const list = useMemo(() => {
     if (!events) return [];
-    const start = todayIso();
+    const start = today;
     const end = addDaysIso(start, 6);
     return events
       .filter((ev) => {
@@ -113,7 +114,7 @@ export default function CityWeek({ path }: { path: CityPath }) {
 
   const hasEn = useMemo(() => {
     if (!events) return false;
-    const start = todayIso();
+    const start = today;
     const end = addDaysIso(start, 6);
     return (
       events.filter((ev) => {
@@ -132,8 +133,8 @@ export default function CityWeek({ path }: { path: CityPath }) {
       path,
       en ? 'en' : 'ru',
       list.length,
-      todayIso(),
-      addDaysIso(todayIso(), 6),
+      today,
+      addDaysIso(today, 6),
       hasEn,
     );
   }, [events, list.length, path, en, hasEn]);
@@ -154,7 +155,7 @@ export default function CityWeek({ path }: { path: CityPath }) {
 
   const loc = en ? CITY_NAME_BY_PATH[path] : CITY_NAME_RU_LOCATIVE[path];
   const locRu = cityLocativeRu(path === 'cyprus' ? 'Кипр' : path);
-  const range = weekRange(todayIso(), addDaysIso(todayIso(), 6), en);
+  const range = weekRange(today, addDaysIso(today, 6), en);
   const hubHref = `${en ? '/en' : ''}/${path}/`;
   const venues: string[] = [];
   for (const ev of list) {
@@ -197,7 +198,7 @@ export default function CityWeek({ path }: { path: CityPath }) {
         </h2>
         <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-gray-700">
           {list.map((ev) => {
-            const date = String(nextOccurrenceDate(ev, todayIso()));
+            const date = String(nextOccurrenceDate(ev, today));
             const href = eventPageHref(ev, en ? 'en' : 'ru') || '#';
             const name = en
               ? ev.title_en || ev.title || ev.title_ru || ''

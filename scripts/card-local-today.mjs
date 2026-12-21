@@ -11,11 +11,11 @@
 
 const ZONE_BY_CITY = [
   // Кипр — Europe/Nicosia (EET/EEST, UTC+2/+3)
-  [/кипр|nicosia|никоси|limassol|лимасол|larnaca|ларнак|paphos|пафос|ayia|ая-?нап|protaras|протарас|paralimni|паралимни|famagusta|фамагуст|пафос|dherynia|дерин/i, 'Europe/Nicosia'],
+  [/кипр|cyprus|nicosia|никоси|limassol|лимасол|larnaca|ларнак|paphos|пафос|ayia|ая-?нап|protaras|протарас|paralimni|паралимни|famagusta|фамагуст|пафос|dherynia|дерин/i, 'Europe/Nicosia'],
   // Бали — Asia/Makassar (WITA, UTC+8)
   [/bali|бали|ubud|убуд|canggu|чангу|seminyak|семиньяк|sanur|санур|denpasar|денпасар|kuta|кута|nusa|нуса|pecatu|печату|tabanan|табанан|kerobokan|керобокан|uluwatu|улувату|jimbaran|джимбаран|amed|амед|lovina|ловина|sidemen|сидемен|tegallalang|тегалаланг/i, 'Asia/Makassar'],
   // Вьетнам — Asia/Ho_Chi_Minh (UTC+7)
-  [/дананг|da ?nang|нячанг|nha ?trang|hoi an|хой ?ан|vietnam|вьетнам/i, 'Asia/Ho_Chi_Minh'],
+  [/дананг|да-?нанг|da-? ?nang|нячанг|ня-?чанг|nha-? ?trang|hoi an|хой ?ан|vietnam|вьетнам/i, 'Asia/Ho_Chi_Minh'],
   // Москва/РФ — Europe/Moscow (UTC+3)
   [/москв|moscow|росси|russia/i, 'Europe/Moscow'],
 ];

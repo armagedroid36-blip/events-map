@@ -28,14 +28,12 @@ import { eventOccursOn } from '../lib/calendar';
 import { nextOccurrenceDate } from '../lib/recurrence';
 import { eventHasEn, eventPageHref } from '../lib/slug';
 import { applyTodayMeta, enDate, ruDate } from '../lib/seo';
+import { cityTodayIso } from '../lib/localToday';
 import type { Category, EventItem } from '../lib/types';
 
 const TODAY_MIN_EVENTS = 3;
 const UPCOMING_LIMIT = 6;
 
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
-}
 function addDaysIso(iso: string, n: number): string {
   const [y, m, d] = iso.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
@@ -102,7 +100,7 @@ export default function CityToday({ path }: { path: CityPath }) {
     [path],
   );
 
-  const today = todayIso();
+  const today = cityTodayIso(path);
 
   // События, которые ИДУТ сегодня, — правило eventOccursOn из lib/calendar.ts
   // (то же, что у карты и календаря): многодневное событие, начавшееся раньше

@@ -37,7 +37,7 @@ import {
 // слэша) НЕ трогаем — клиентский normPath (src/App.tsx) срезает хвостовой
 // слэш сам.
 
-import { cityZone } from './card-local-today.mjs';
+import { cityZone, localTodayIso } from './card-local-today.mjs';
 import { createClient } from '@supabase/supabase-js';
 import {
   existsSync,
@@ -66,7 +66,15 @@ const MAX_CITY_EVENTS = 8;
 const MAX_CITY_REST_EVENTS = 400;
 // «Сегодня» для startDate повторяющихся событий — фиксируется один раз на
 // сборку (UTC; toISOString даёт YYYY-MM-DD, без часовых поясов)
-const TODAY_ISO = new Date().toISOString().slice(0, 10);
+const BUILD_NOW_ISO = new Date().toISOString();
+const TODAY_ISO = BUILD_NOW_ISO.slice(0, 10);
+// Датовые посадочные «город × сегодня» и «город × на этой неделе» считают
+// «сегодня» в поясе САМОГО города (Бали Asia/Makassar, Вьетнам
+// Asia/Ho_Chi_Minh, Кипр Europe/Nicosia), а не по UTC сборки: в 17:50Z у Бали
+// уже следующие сутки. Карточки/месяц/хабы по-прежнему живут на TODAY_ISO.
+function cityTodayIso(cityPath) {
+  return localTodayIso(cityPath, BUILD_NOW_ISO);
+}
 
 // --- env: уже заданные (GHA) или .env проекта (локально) ---
 function loadDotEnv() {
@@ -6924,7 +6932,8 @@ function monthJsonLd({ cityPath, monthKey, lang, list, url, name, description })
 
 
 // --- Посадочные «город × на этой неделе» (§4.1.7 плана SEO) --------------
-// Окно — [TODAY_ISO; TODAY_ISO+6] по UTC, тот же TODAY_ISO, что у пре-рендера.
+// Окно — [локальное «сегодня» города; +6 дней] (cityTodayIso): у Бали это
+// Asia/Makassar, у Вьетнама Asia/Ho_Chi_Minh, у Кипра Europe/Nicosia.
 // Гейт: ≥3 активных события города с ближайшим вхождением в окно; иначе страница
 // не пишется вообще (тонких страниц не плодим). EN-версия — только если в окне
 // ≥3 события с английской версией, иначе RU-only с двумя self-аннотациями.
@@ -6940,8 +6949,8 @@ const EN_MONTHS_FULL = [
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 
-function weekEndIso() {
-  return addDaysIso(TODAY_ISO, 6);
+function weekEndIso(cityPath) {
+  return addDaysIso(cityTodayIso(cityPath), 6);
 }
 
 /** «16–22 ноября 2026»; на границе месяцев — «30 ноября – 6 декабря 2026». */
@@ -6964,8 +6973,8 @@ function weekRangeEn(start, end) {
 
 /** События города в окне недели (для EN — только с английской версией). */
 function weekCityEvents(allEvents, cityPath, lang = 'ru') {
-  const start = TODAY_ISO;
-  const end = weekEndIso();
+  const start = cityTodayIso(cityPath);
+  const end = addDaysIso(start, 6);
   const en = lang === 'en';
   return (allEvents || [])
     .filter((ev) => {
@@ -6974,14 +6983,14 @@ function weekCityEvents(allEvents, cityPath, lang = 'ru') {
       const sameCity =
         cityPath === 'cyprus' ? CYPRUS_PAGE_PATHS.has(crumb?.path) : crumb?.path === cityPath;
       if (!sameCity) return false;
-      const next = nextOccurrenceDate(ev, TODAY_ISO);
+      const next = nextOccurrenceDate(ev, start);
       if (!next || next < start || next > end) return false;
       if (en && !eventHasEn(ev)) return false;
       return true;
     })
     .sort((a, b) => {
-      const da = String(nextOccurrenceDate(a, TODAY_ISO));
-      const db = String(nextOccurrenceDate(b, TODAY_ISO));
+      const da = String(nextOccurrenceDate(a, start));
+      const db = String(nextOccurrenceDate(b, start));
       return da.localeCompare(db) || String(a.id).localeCompare(String(b.id));
     });
 }
@@ -7029,8 +7038,8 @@ function weekFacts(list, lang, cells, cityPath, catById) {
 /** Видимый блок #seo-week-block + микроразметка Items. */
 function weekPageHtml({ cityPath, lang, list, cells, catById }) {
   const en = lang === 'en';
-  const start = TODAY_ISO;
-  const end = weekEndIso();
+  const start = cityTodayIso(cityPath);
+  const end = weekEndIso(cityPath);
   const loc = en ? CAT_CITY_NAME_EN[cityPath] || cityPath : CITY_NAME_RU_LOCATIVE[cityPath];
   const range = en ? weekRangeEn(start, end) : weekRangeRu(start, end);
   const { venues, free, catNames, cellLinks } = weekFacts(list, lang, cells, cityPath, catById);
@@ -7078,7 +7087,7 @@ function weekPageHtml({ cityPath, lang, list, cells, catById }) {
       : 'Список обновляется каждый день: откройте карту, чтобы увидеть, что происходит сегодня, и отфильтровать по дате.',
   );
   const rows = list.map((ev) => {
-    const date = nextOccurrenceDate(ev, TODAY_ISO);
+    const date = nextOccurrenceDate(ev, start);
     const url = `${en ? '/en' : ''}/event/${ev.id}/${eventSlug(ev, en ? 'en' : 'ru')}/`;
     const name = en
       ? ev.title_en || ev.title || ev.title_ru || ''
@@ -7131,8 +7140,8 @@ function weekPageHtml({ cityPath, lang, list, cells, catById }) {
     crumbNavHtml(crumbChain, en ? 'Breadcrumbs' : 'Хлебные крошки'),
     `  <h1>${esc(en ? `Events in ${loc} this week` : `События ${loc} на этой неделе`)}</h1>`,
     `  <p>${esc(introParts.join(' '))}</p>`,
-    `  <p class="seo-updated">${en ? 'Data updated' : 'Данные обновлены'}: <time datetime="${TODAY_ISO}">${esc(
-      en ? enDate(TODAY_ISO) : ruDate(TODAY_ISO),
+    `  <p class="seo-updated">${en ? 'Data updated' : 'Данные обновлены'}: <time datetime="${start}">${esc(
+      en ? enDate(start) : ruDate(start),
     )}</time></p>`,
     // Кнопка первого экрана (beta 2.13) — как у месячной посадочной.
     introOpenButtonHtml(DATE_OPEN_TEXT[en ? 'en' : 'ru']),
@@ -7216,7 +7225,8 @@ function weekJsonLd({ cityPath, lang, list, url, name, description }) {
 // --- Посадочные «город × сегодня» (интент «events today …») ----------------
 // /<city>/today/ и /en/<city>/today/ существуют ВСЕГДА: 200 при любом дне.
 // Гейт решает не публикацию, а ИНДЕКСИРУЕМОСТЬ: >= TODAY_MIN_EVENTS активных
-// событий города с вхождением ровно на дату сборки (TODAY_ISO, UTC) —
+// событий города с вхождением ровно на локальную «сегодня» города
+// (cityTodayIso: Asia/Makassar, Asia/Ho_Chi_Minh, Europe/Nicosia) —
 // страница в sitemap, canonical self, 3 hreflang. Иначе — 200, но
 // noindex/follow, вне sitemap, xhtml:link пары на такой URL не ставится, а
 // вместо списка «Сегодня событий нет» и блок «Ближайшие события»: пустого
@@ -7240,16 +7250,16 @@ function todayCityName(cityPath, lang) {
  * [start_date .. (end_date || start_date)]; повторяющееся — по правилу повтора
  * в окне start_date..end_date, где ПРОШЕДШИЙ end_date считается «без
  * окончания» (класс «зомби», см. seriesHorizon). «Сегодня» для правила
- * окончания серии — TODAY_ISO снимка: сборка детерминирована и не зависит от
- * часа прогона.
+ * окончания серии — локальная дата города (todayRef): датовые посадочные
+ * считают день в поясе города, а не по UTC сборки.
  * ЗЕРКАЛО: src/lib/calendar.ts eventOccursOn — менять оба файла.
  */
-function todayOccursOn(ev, isoDate) {
+function todayOccursOn(ev, isoDate, todayRef = TODAY_ISO) {
   if (!ev || typeof ev.start_date !== 'string' || !ev.start_date) return false;
   const r = ev.recurrence && typeof ev.recurrence === 'object' ? ev.recurrence : null;
   if (r) {
     if (isoDate < ev.start_date) return false;
-    if (ev.end_date && isoDate > ev.end_date && ev.end_date >= TODAY_ISO) return false;
+    if (ev.end_date && isoDate > ev.end_date && ev.end_date >= todayRef) return false;
     if (r.freq === 'daily') return true;
     return (r.days ?? []).includes(isoDayOfWeek(isoDate));
   }
@@ -7257,9 +7267,10 @@ function todayOccursOn(ev, isoDate) {
   return isoDate >= ev.start_date && isoDate <= last;
 }
 
-/** События города ровно на TODAY_ISO (EN — только с английской версией). */
+/** События города на локальную «сегодня» города (EN — только с EN-версией). */
 function todayCityEvents(allEvents, cityPath, lang = 'ru') {
   const en = lang === 'en';
+  const today = cityTodayIso(cityPath);
   return (allEvents || [])
     .filter((ev) => {
       if (!ev || typeof ev.id !== 'string' || typeof ev.title !== 'string' || !ev.title) return false;
@@ -7267,7 +7278,7 @@ function todayCityEvents(allEvents, cityPath, lang = 'ru') {
       const sameCity =
         cityPath === 'cyprus' ? CYPRUS_PAGE_PATHS.has(crumb?.path) : crumb?.path === cityPath;
       if (!sameCity) return false;
-      if (!todayOccursOn(ev, TODAY_ISO)) return false;
+      if (!todayOccursOn(ev, today, today)) return false;
       if (en && !eventHasEn(ev)) return false;
       return true;
     })
@@ -7283,7 +7294,8 @@ function todayCityEvents(allEvents, cityPath, lang = 'ru') {
  *  стоять одновременно в «сегодня» и в «ближайших» (дубль на странице). */
 function todayUpcomingEvents(allEvents, cityPath, lang = 'ru', excludeIds = new Set()) {
   const en = lang === 'en';
-  const end = addDaysIso(TODAY_ISO, 7);
+  const today = cityTodayIso(cityPath);
+  const end = addDaysIso(today, 7);
   return (allEvents || [])
     .filter((ev) => {
       if (!ev || typeof ev.id !== 'string' || typeof ev.title !== 'string' || !ev.title) return false;
@@ -7292,15 +7304,15 @@ function todayUpcomingEvents(allEvents, cityPath, lang = 'ru', excludeIds = new 
       const sameCity =
         cityPath === 'cyprus' ? CYPRUS_PAGE_PATHS.has(crumb?.path) : crumb?.path === cityPath;
       if (!sameCity) return false;
-      const next = nextOccurrenceDate(ev, TODAY_ISO);
-      if (!next || next <= TODAY_ISO || next > end) return false;
+      const next = nextOccurrenceDate(ev, today);
+      if (!next || next <= today || next > end) return false;
       if (en && !eventHasEn(ev)) return false;
       return true;
     })
     .sort(
       (a, b) =>
-        String(nextOccurrenceDate(a, TODAY_ISO)).localeCompare(
-          String(nextOccurrenceDate(b, TODAY_ISO)),
+        String(nextOccurrenceDate(a, today)).localeCompare(
+          String(nextOccurrenceDate(b, today)),
         ) || String(a.id).localeCompare(String(b.id)),
     )
     .slice(0, TODAY_UPCOMING_LIMIT);
@@ -7329,17 +7341,16 @@ function todayVenues(list, lang, limit = 3) {
 }
 
 /**
- * Title страницы «сегодня». Абсолютной даты здесь НЕТ: сборка идёт в 05:10 и
- * 17:50 UTC, поэтому между полуночью UTC и первой сборкой дня статическая
- * дата врала на сутки (SPA после гидратации показывал верную — расхождение в
- * выдаче). Дату дня знает только клиент: applyTodayMeta в src/lib/seo.ts.
+ * Title страницы «сегодня» — ровно как SPA (applyTodayMeta в src/lib/seo.ts):
+ * дата — локальное «сегодня» города (Asia/Makassar и т.д.), поэтому статика и
+ * SPA совпадают по тайтлу и перестали расходиться на сутки.
  */
 function todayTitle(cityPath, lang) {
   const en = lang === 'en';
   const name = todayCityName(cityPath, lang);
-  return en
-    ? `Events today in ${name} — what's on | MyPins`
-    : `События сегодня: ${name} — афиша дня | MyPins`;
+  const today = cityTodayIso(cityPath);
+  const date = en ? enDate(today) : ruDate(today);
+  return en ? `Events today in ${name} — ${date}` : `События сегодня: ${name} — ${date}`;
 }
 
 /**
@@ -7426,14 +7437,14 @@ function todayCrumbChain({ cityPath, lang, url }) {
  *  Многодневное событие (разовое, началось раньше и идёт сейчас) показываем
  *  ДИАПАЗОНОМ дат, а не датой старта: подпись «21 ноября – 6 декабря», при этом
  *  <time datetime> = start_date (машиночитаемая дата начала серии). */
-function todayListRow(ev, lang) {
+function todayListRow(ev, lang, today = TODAY_ISO) {
   const en = lang === 'en';
   const multiDay =
     !ev.recurrence &&
     typeof ev.end_date === 'string' &&
     ev.end_date > ev.start_date &&
-    ev.start_date < TODAY_ISO;
-  const date = multiDay ? ev.start_date : nextOccurrenceDate(ev, TODAY_ISO);
+    ev.start_date < today;
+  const date = multiDay ? ev.start_date : nextOccurrenceDate(ev, today);
   const dateLabel = multiDay
     ? `${en ? enDate(ev.start_date) : ruDate(ev.start_date)} – ${en ? enDate(ev.end_date) : ruDate(ev.end_date)}`
     : en
@@ -7459,7 +7470,8 @@ function todayPageHtml({ cityPath, lang, list, upcoming, cells }) {
   const en = lang === 'en';
   const name = todayCityName(cityPath, lang);
   const loc = en ? name : CITY_NAME_RU_LOCATIVE[cityPath] || name;
-  const date = en ? enDate(TODAY_ISO) : ruDate(TODAY_ISO);
+  const today = cityTodayIso(cityPath);
+  const date = en ? enDate(today) : ruDate(today);
   const url = `${SITE_URL}${en ? '/en' : ''}/${cityPath}/today/`;
   const hubHref = `${en ? '/en' : ''}/${cityPath}/`;
   const weekHref = `${en ? '/en' : ''}/${cityPath}/this-week/`;
@@ -7492,8 +7504,8 @@ function todayPageHtml({ cityPath, lang, list, upcoming, cells }) {
         : `Сегодня ${loc} событий нет. Ниже — ближайшие даты; афиша обновляется каждый день.`,
     );
   }
-  const rows = list.map((ev) => todayListRow(ev, lang));
-  const upcomingRows = upcoming.map((ev) => todayListRow(ev, lang));
+  const rows = list.map((ev) => todayListRow(ev, lang, today));
+  const upcomingRows = upcoming.map((ev) => todayListRow(ev, lang, today));
   const faq = en
     ? [
         [
@@ -7535,7 +7547,7 @@ function todayPageHtml({ cityPath, lang, list, upcoming, cells }) {
     '<div id="seo-today-block">',
     crumbNavHtml(crumbChain, en ? 'Breadcrumbs' : 'Хлебные крошки'),
     `  <h1>${esc(en ? `Events today in ${name}` : `События сегодня: ${name}`)}</h1>`,
-    `  <p class="seo-today-date">${en ? 'Data updated' : 'Данные обновлены'}: <time datetime="${TODAY_ISO}">${esc(date)}</time></p>`,
+    `  <p class="seo-today-date">${en ? 'Data updated' : 'Данные обновлены'}: <time datetime="${today}">${esc(date)}</time></p>`,
     `  <p>${esc(introParts.join(' '))}</p>`,
     // Кнопка первого экрана (beta 2.13) — как у месячной/недельной.
     introOpenButtonHtml(DATE_OPEN_TEXT[en ? 'en' : 'ru']),
@@ -7586,7 +7598,7 @@ function todayJsonLd({ cityPath, lang, list, url, name, description }) {
         name,
         description,
         inLanguage: en ? 'en' : 'ru',
-        dateModified: TODAY_ISO,
+        dateModified: cityTodayIso(cityPath),
         isPartOf: {
           '@type': 'WebSite',
           name: 'MyPins',
@@ -8412,9 +8424,11 @@ async function main() {
     const enUrl = `${SITE_URL}/en/${c.path}/this-week/`;
     const blockRu = weekPageHtml({ cityPath: c.path, lang: 'ru', list: listRu, cells, catById });
     const factsRu = weekFacts(listRu, 'ru', cells, c.path, catById);
-    // Диапазон недели в title/description не ставим: статика собирается в
-    // 05:10/17:50 UTC, и до первой сборки дня окно сдвинуто на сутки назад
-    // относительно SPA. Диапазон остаётся в h2 и первом абзаце (дата данных).
+    // Диапазон недели в title — тот же, что у SPA (applyWeekMeta в src/lib/seo.ts):
+    // окно считается от локального «сегодня» города, поэтому статика и SPA
+    // совпадают и по датам, и по тексту тайтла.
+    const startRu = cityTodayIso(c.path);
+    const endRu = weekEndIso(c.path);
     const descRu = fitDescription(
       [
         `${listRu.length} ${todayPlural(listRu.length)} ${locRu}: ${factsRu.catNames.join(', ') || 'концерты, встречи и мастер-классы'}.`,
@@ -8424,7 +8438,7 @@ async function main() {
       ' Даты и цены — на карте MyPins.',
       false,
     );
-    const titleRu = `События на этой неделе: ${nameRu} — афиша | MyPins`;
+    const titleRu = `События ${locRu} на этой неделе: ${weekRangeRu(startRu, endRu)} | MyPins`;
     const listEn = weekCityEvents(events, c.path, 'en').slice(0, WEEK_LIST_LIMIT);
     const hasEn = listEn.length >= WEEK_MIN_EVENTS;
     writePage(baseHtml, `${c.path}/this-week`, {
@@ -8458,7 +8472,7 @@ async function main() {
     });
     locs.push(url);
     if (hasEn) hreflangPairs.set(url, enUrl);
-    lastmods.set(url, TODAY_ISO);
+    lastmods.set(url, cityTodayIso(c.path));
     weekPagesRu += 1;
     weekBuilt.push(`${c.path} RU ${listRu.length}${hasEn ? ' +EN' : ''}`);
 
@@ -8475,7 +8489,7 @@ async function main() {
         ' Dates and prices on the MyPins map.',
         true,
       );
-      const titleEn = `Events this week in ${locEn} — what's on | MyPins`;
+      const titleEn = `Events in ${locEn} this week: ${weekRangeEn(startRu, endRu)} | MyPins`;
       writePage(baseHtml, `en/${c.path}/this-week`, {
         lang: 'en',
         title: titleEn,
@@ -8501,7 +8515,7 @@ async function main() {
         bodySeo: blockEn.html,
       });
       locs.push(enUrl);
-      lastmods.set(enUrl, TODAY_ISO);
+      lastmods.set(enUrl, cityTodayIso(c.path));
       weekPagesEn += 1;
     }
   }
@@ -8563,7 +8577,7 @@ async function main() {
       noindex: !indexRu,
       bodySeo: blockRu.html,
     });
-    lastmods.set(url, TODAY_ISO);
+    lastmods.set(url, cityTodayIso(c.path));
     todayPagesRu += 1;
     if (indexRu) {
       locs.push(url);
@@ -8600,7 +8614,7 @@ async function main() {
       noindex: !indexEn,
       bodySeo: blockEn.html,
     });
-    lastmods.set(enUrl, TODAY_ISO);
+    lastmods.set(enUrl, cityTodayIso(c.path));
     todayPagesEn += 1;
     if (indexEn) {
       locs.push(enUrl);
