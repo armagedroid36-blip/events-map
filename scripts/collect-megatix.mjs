@@ -200,6 +200,29 @@ function parseEventLd(html) {
   return out[0] || null;
 }
 
+/**
+ * Описание события с HTML-страницы Мегатикса: блок `div.event-description`.
+ * JSON-LD описания почти не несёт (у 149 живых карточек пусто), а без текста судья
+ * автопроверки видит «название = имя площадки» и ставит unclear (класс 1754).
+ * Плейсхолдер редактора («Silakan masukkan deskripsi…») описанием не считается.
+ */
+export function pageDescription(html) {
+  const s = String(html || '');
+  const m = s.match(/<div[^>]*class="[^"]*event-description[^"]*"[^>]*>([\s\S]*?)<\/div>\s*(?:<\/div>|<div|<section)/);
+  if (!m) return null;
+  const text = cleanCardText(
+    decodeEntities(
+      m[1]
+        .replace(/<\/(?:p|h[1-6]|li|div)>/gi, '\n')
+        .replace(/<br\s*\/?>/gi, '\n')
+        .replace(/<[^>]+>/g, ' '),
+    ),
+  );
+  if (!text || text.length < 30) return null;
+  if (/silakan masukkan deskripsi|masukkan deskripsi di sini|lorem ipsum/i.test(text)) return null;
+  return text.slice(0, 3000);
+}
+
 /** «2026-11-17T19:00:00+08:00» → { date, time } (локальная дата/время как в источнике). */
 function splitLocal(iso) {
   const s = String(iso || '');
@@ -398,6 +421,8 @@ async function main() {
     const price = ldPrice(ev);
     const photo = ldImage(ev);
     const desc = ev.description ? cleanCardText(String(ev.description)).slice(0, 3000) : null;
+    // JSON-LD описания не несёт — берём текст со страницы (div.event-description), страница уже скачана.
+    const descPage = desc && desc.length >= 30 ? null : pageDescription(html);
     // Своё описание Мегатикс почти никогда не отдаёт (у 149 живых карточек текст пустой), но в
     // JSON-LD есть площадка, адрес, организатор и время. Собираем из них служебную строку —
     // это НЕ выдумка (все поля со страницы источника), но она даёт судье и читателю контекст:
@@ -422,7 +447,7 @@ async function main() {
       title_ru: null,
       // Мегатикс описания не отдаёт, а колонка events.description — NOT NULL:
       // с null вставка падала на КАЖДОЙ карточке (прогон 43882819683: 36 отказов, «добавлено 0»).
-      description: desc || descFromFields,
+      description: (desc && desc.length >= 30 ? desc : descPage) || descFromFields,
 
       description_ru: null,
       source_lang: 'en',
@@ -435,7 +460,7 @@ async function main() {
       address: cardAddressBali(addressText || place.name || null, cityLabel),
       lat: center.lat,
       lng: center.lng,
-      category_id: await resolveCategory(title, desc || descFromFields),
+      category_id: await resolveCategory(title, (desc && desc.length >= 30 ? desc : descPage) || descFromFields),
       website: pageUrl,
       contact: null,
       photos: photo ? cleanPhotoList([photo]) : null,
