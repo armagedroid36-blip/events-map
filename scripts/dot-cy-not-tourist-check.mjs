@@ -1,0 +1,57 @@
+// Юнит правила «не для туристов (Кипр)»: ложные подстрочные срабатывания описания.
+// Запуск: node scripts/dot-cy-not-tourist-check.mjs
+import { detectCyprusNotTourist } from './moderation-rules.mjs';
+
+const ev = (title, description) => ({ country: 'cyprus', city: 'Лимасол, Кипр', title, title_ru: title, description, description_ru: description });
+const descHit = (d) => detectCyprusNotTourist(ev('Тест', d)).desc;
+const titleHit = (t) => detectCyprusNotTourist(ev(t, 'обычное описание события для проверки')).title;
+
+const NEG = [
+  ['κομμάτια (куски) — не партия', 'Ρεσιτάλ με κομμάτια από όπερες και μουσικούς'],
+  ['community — местный беговой клуб', 'A community run along the coast; the local community is welcome'],
+  ['business — общее слово', 'An event for business owners and startups showcase'],
+  ['cbc — аббревиатура в тексте', 'Организатор — CBC group, винная дегустация'],
+  ['конференция — публичное событие', 'Пройдёт конференция и выставка технологий для всех желающих'],
+  ['δήμαρχος приглашает — организатор, не политика', 'Ο Δήμαρχος και τα μέλη του Δημοτικού Συμβουλίου σας προσκαλούν στον Αγιασμό των Υδάτων'],
+  ['политика = курс в описании', 'Рассматриваются политика и прогнозы для кипрской экономики'],
+];
+const POS_DESC = [
+  ['βουλευτές в описании', 'Στην εκδήλωση θα μιλήσουν βουλευτές του τόπου'],
+  ['εκλογές в описании', 'Εκλογές θα πραγματοποιηθούν εντός της αίθουσας με ψηφοφορία' ,
+  ],
+  ['выборы (RU) в описании', 'В программе — встреча с депутатом и обсуждение выборов'],
+  ['community council в описании', 'Заседание community council поселка, вход свободный'],
+];
+const POS_TITLE = [
+  ['партия (RU) в названии', 'Встреча партии «Зелёные»'],
+  ['elections (EN) в названии', 'Local elections night'],
+  ['δήμαρχος в названии', 'Ανοιχτή συζήτηση με τον Δήμαρχο Λεμεσού'],
+  ['политика (RU) в названии', 'Политика и общество: открытая встреча'],
+];
+
+let fail = 0;
+for (const [name, text] of NEG) {
+  // деловые слова в НАЗВАНИИ правило ловить вправе — проверяем только описание
+  const h = descHit(text);
+  const ok = !h;
+  console.log((ok ? 'ok   ' : 'FAIL ') + 'ложное: ' + name + (h ? ' → ' + h.match : ''));
+  if (!ok) fail++;
+}
+for (const [name, text] of POS_DESC) {
+  const h = descHit(text);
+  console.log((h ? 'ok   ' : 'FAIL ') + 'верное(desc): ' + name + (h ? ' → ' + h.match : ''));
+  if (!h) fail++;
+}
+for (const [name, text] of POS_TITLE) {
+  const h = titleHit(text);
+  console.log((h ? 'ok   ' : 'FAIL ') + 'верное(title): ' + name + (h ? ' → ' + h.match : ''));
+  if (!h) fail++;
+}
+// партийные формы греческого по-прежнему ловятся (не ослепли)
+const g = detectCyprusNotTourist(ev('Τεστ', 'Συνάντηση με τα κόμματα της αντιπολίτευσης, κομματική σύσκεψη'));
+console.log(g.desc ? 'ok    верное(греч. партия): ' + g.desc.match : 'FAIL  греческое κόμματα/κομματική не ловится');
+if (!g.desc) fail++;
+
+const total = NEG.length + POS_DESC.length + POS_TITLE.length + 1;
+console.log(fail ? `ПРОВАЛ: ${fail} из ${total}` : `ВСЕ ОК: ${total}/${total}`);
+process.exit(fail ? 1 : 0);

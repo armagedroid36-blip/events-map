@@ -117,7 +117,18 @@ const TOPIC_RULES = [
 const CYPRUS_NOT_TOURIST = [
   {
     group: 'политика/госвласть',
-    re: /(?<!\p{L})(?:βουλευτ\p{L}*|δημαρχ\p{L}*|δημοτικ\p{L}*\s+(?:συμβουλ\p{L}*|συνεδρ\p{L}*)|συνεδριασ\p{L}*|πολιτικ\p{L}*|κομματ\p{L}*|υπουργ\p{L}*|πρωθυπουργ\p{L}*|ψηφοφορ\p{L}*|λαικη\s+συνελευση|εκλογ\p{L}*|αιρετ\p{L}*\s+αρχ\p{L}*)/iu,
+    // κομματ- = партия: после снятия диакритики «κομμάτια» (куски) даёт то же
+    // «κομματια», поэтому берём только партийные формы, а не голый корень
+    // δημαρχ- и πολιτικ- вынесены в правило «только название» ниже: в ОПИСАНИИ
+    // «Ο Δήμαρχος … σας προσκαλούν» — организатор (мэрия), а «πολιτική» = политика/курс
+    re: /(?<!\p{L})(?:βουλευτ\p{L}*|κομματ(?:α(?!ι)|οσ|ων|ικ\p{L}*)|υπουργ\p{L}*|πρωθυπουργ\p{L}*|ψηφοφορ\p{L}*|λαικη\s+συνελευση|εκλογ\p{L}*|αιρετ\p{L}*\s+αρχ\p{L}*)/iu,
+  },
+  {
+    group: 'политика/госвласть',
+    // «мэр/πολιτική/мунсовет/заседание» — только в НАЗВАНИИ: в описании это
+    // организатор-мэрия («Ο Δήμαρχος … σας προσκαλούν»), «πολιτική» = курс/политика
+    desc: false,
+    re: /(?<!\p{L})(?:δημαρχ\p{L}*|πολιτικ\p{L}*|δημοτικ\p{L}*\s+(?:συμβουλ\p{L}*|συνεδρ\p{L}*)|συνεδριασ\p{L}*)/iu,
   },
   {
     group: 'политика/госвласть',
@@ -125,20 +136,24 @@ const CYPRUS_NOT_TOURIST = [
   },
   {
     group: 'политика/госвласть',
-    // «полит*» по-русски — кроме «политический театр/спектакль» (снимается до проверки)
+    // «полит*» по-русски — только в НАЗВАНИИ: в описании «политика» = курс/отрасль
+    // («рассматриваются политика и прогнозы для кипрской экономики»)
+    desc: false,
     re: /(?<!\p{L})политик\p{L}*(?!\p{L})/iu,
   },
   {
     group: 'политика/госвласть',
-    re: /(?<![a-z\d])(?:deputy|mp|mayor|parliament\p{L}*|election\p{L}*|protest|rally|party\s+meeting|youth\s+council)(?![a-z\d])|municipal\s+council|council\s+(?:session|meeting)|public\s+hearing|referendum/i,
+    re: /(?<![a-z\d])(?:deputy|mp|mayor|parliament\p{L}*|election\p{L}*|protest|rally|party\s+meeting|youth\s+council)(?![a-z\d])|municipal\s+council|council\s+(?:session|meeting)|public\s+hearing|referendum/iu,
   },
   {
     group: 'деловое/профессиональное',
+    // В ОПИСАНИИ не применять: business/cbc/конференция — общие слова в длинном тексте
+    desc: false,
     re: /конференц\p{L}*|(?<![a-z])conference\p{L}*|summit|саммит\p{L}*|нетворкинг\p{L}*|networking|бизнес\p{L}*|(?<![a-z])business\p{L}*|(?<![a-z])tax(?:es|ation)?(?![a-z])|налогов\p{L}*|real\s+estate|недвижим\p{L}*|fintech|финтех\p{L}*|(?<![a-z])start(?:\s|-)?up|стартап\p{L}*|professional\s+services|(?<![a-z])invest(?:s|ed|ing|ment|ments|or|ors)?(?![a-z])|инвест\p{L}*|entrepreneur\p{L}*|предпринимател\p{L}*|coaching|коучинг\p{L}*|award\s+ceremony|церемони\p{L}*\s+награжден\p{L}*|chamber\s+of\s+commerce|(?<![a-z])cbc(?![a-z])|чембер\p{L}*|product\s+ecosystem|экосистем\p{L}*\s+продукт\p{L}*/iu,
   },
   {
     group: 'местное сообщество',
-    re: /blood\s+drive|донорск\p{L}*|αιμοδοσ\p{L}*|parenting|родительств\p{L}*|школьн\p{L}*\s+конкурс\p{L}*|school\s+contest|цифровых\s+навык\p{L}*|digital\s+skills|55\+|пенсионер\p{L}*|(?<![a-z])residents(?![a-z])|(?<!\p{L})резидент\p{L}*|для\s+жителей|общин\p{L}*|творческ\p{L}*\s+лагер\p{L}*|creative\s+camp|community/iu,
+    re: /blood\s+drive|донорск\p{L}*|αιμοδοσ\p{L}*|parenting|родительств\p{L}*|школьн\p{L}*\s+конкурс\p{L}*|school\s+contest|цифровых\s+навык\p{L}*|digital\s+skills|55\+|пенсионер\p{L}*|(?<![a-z])residents(?![a-z])|(?<!\p{L})резидент\p{L}*|для\s+жителей|общин\p{L}*|творческ\p{L}*\s+лагер\p{L}*|creative\s+camp|community\s+(?:council|meeting|assembly|board|centre|center|hall)/iu,
   },
 ];
 
@@ -184,11 +199,12 @@ function stripCyprusExceptions(text) {
  */
 export function detectCyprusNotTourist(ev) {
   if (!isCyprusEvent(ev)) return { title: null, desc: null };
-  const scan = (fields) => {
+  const scan = (fields, isDesc = false) => {
     const text = stripCyprusExceptions(
       normMatch(fields.map((f) => ev?.[f] || '').join(' ')),
     );
     for (const rule of CYPRUS_NOT_TOURIST) {
+      if (isDesc && rule.desc === false) continue;
       const m = text.match(rule.re);
       if (m) return { group: rule.group, match: m[0] };
     }
@@ -196,7 +212,7 @@ export function detectCyprusNotTourist(ev) {
   };
   return {
     title: scan(['title_ru', 'title_en', 'title']),
-    desc: scan(['description_ru', 'description_en', 'description']),
+    desc: scan(['description_ru', 'description_en', 'description'], true),
   };
 }
 
