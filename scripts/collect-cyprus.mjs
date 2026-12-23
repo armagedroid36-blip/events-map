@@ -1346,6 +1346,17 @@ async function collectCyprusNow(seen, budget, websites = new Set(), venueCities 
 }
 
 // ===== Источник 3: Cyprus.BZ (русскоязычная афиша, JSON-LD) =====
+// Страница ТУРА bz держит один родительский Event с интервалом «первая дата → последняя»
+// и вложенным `subEvent[]` — по одному на ночь/город (23.12.2026: `/ru/event/4204`
+// Николсия 10.02 + Лимасол 11.02 → карточка «2 дня в Никосии»). Если вложенные Event
+// расходятся по ГОРОДАМ, это тур: берём самую раннюю ночь (остальные приходят своими
+// страницами/записями CN), интервал не тянем. Вложенные в ОДНОМ городе (многодневный
+// фестиваль) — оставляем родителя с интервалом, иначе потеряем дни.
+function bzSubEventCity(ev) {
+  const loc = Array.isArray(ev.location) ? ev.location[0] : (ev.location || {});
+  const ad = Array.isArray(loc.address) ? loc.address[0] : (loc.address || {});
+  return String(ad.addressLocality || '').toLowerCase().trim();
+}
 function jsonLdEvents(html) {
   const out = [];
   const re = /<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/gi;
@@ -1362,8 +1373,18 @@ function jsonLdEvents(html) {
       const node = stack.pop();
       if (Array.isArray(node)) stack.push(...node);
       else if (node && typeof node === 'object') {
-        if (node['@type'] === 'Event') out.push(node);
-        else stack.push(...Object.values(node));
+        if (node['@type'] === 'Event') {
+          const subs = (Array.isArray(node.subEvent) ? node.subEvent : node.subEvent ? [node.subEvent] : [])
+            .filter((s) => s && s['@type'] === 'Event');
+          const cities = new Set(subs.map(bzSubEventCity).filter(Boolean));
+          if (subs.length > 1 && cities.size > 1) {
+            const earliest = subs.slice().sort((a, b) => String(a.startDate || '').localeCompare(String(b.startDate || '')))[0];
+            console.log(`  [bz-тур] страница несёт ${subs.length} ночи в ${cities.size} городах — берём первую (${earliest.startDate || '?'})`);
+            out.push(earliest);
+          } else {
+            out.push(node);
+          }
+        } else stack.push(...Object.values(node));
       }
     }
   }
