@@ -105,6 +105,24 @@ export function isCommercialOffer(title) {
   return /\b(promo|promotion|sale|deals?|pay\s*day|discount|voucher|gift\s*card|membership|packages?|rentals?|unlimited\s+\d+\s+hours?|pass(es)?|tickets?|abonnement|abonement|subscription|standard\s+hour|claim\s+your)\b/i.test(String(title || ''));
 }
 
+/** Товар-бронь (лежак/беседка/столик), а не событие: страница продаёт место на ЛЮБУЮ дату.
+ *  Класс 1761 (закрытие 1757): megatix.co.id/events/ku-de-ta-daybed — JSON-LD name = location.name =
+ *  «Ku De Ta», startDate 24.12.2026 → endDate 01.01.2028 (скользящее окно), текста на странице НЕТ.
+ *  В базе такая бронь приходила 4-й раз (63e80f9a, 66ec3fd, 263cd2c4, 90df98fe), каждая волна
+ *  рожала новую карточку в очереди модерации. Признаки: описания нет (ни в JSON-LD, ни на странице),
+ *  и либо (название совпадает с площадкой + окно endDate > 60 дней), либо слово-бронь в слаге. */
+export function isBookingProduct({ title, startDate, endDate, venueName, hasDescription, url }) {
+  const slugWord = /\b(day\s?bed|daybed|sun\s?bed|sunbed|lounger|day\s?pass)\b/i
+    .test(String(url || '').replace(/[-_/]+/g, ' '));
+  if (slugWord) return true; // слово-бронь в слаге — бронь независимо от текста
+  if (hasDescription) return false;
+  const norm = (s) => String(s || '').toLowerCase().replace(/[^a-zа-яё0-9]+/gi, ' ').trim();
+  const t = norm(title);
+  const v = norm(venueName);
+  const span = startDate && endDate ? diffDays(startDate, endDate) : null;
+  return Boolean(t && v && t === v && span !== null && span > 60);
+}
+
 export function pickCategory(title) {
   const t = String(title || '');
   for (const [re, id] of CAT_RULES) if (re.test(t)) return id;
@@ -393,6 +411,22 @@ async function main() {
       .filter(Boolean)
       .map((s) => decodeEntities(String(s)))
       .join(', ');
+    // Товар-бронь (лежак Ku De Ta) — не событие, в базу не идёт (класс 1761, см. isBookingProduct).
+    const pageDesc = pageDescription(html);
+    const ldDesc = ev.description ? cleanCardText(String(ev.description)).slice(0, 3000) : null;
+    const ldEnd = splitLocal(ev.endDate);
+    if (isBookingProduct({
+      title,
+      startDate: start.date,
+      endDate: ldEnd ? ldEnd.date : null,
+      venueName: place.name,
+      hasDescription: Boolean(pageDesc) || Boolean(ldDesc && ldDesc.length >= 30),
+      url: pageUrl,
+    })) {
+      offers++;
+      scanned++;
+      continue;
+    }
     const district = districtForBali(addressText, null);
     if (OUT_OF_BALI.has(district)) { scanned++; continue; }
     // Район не распознан ⇒ пин упал бы на центр ОСТРОВА (до 40 км мимо). Такую
@@ -420,9 +454,9 @@ async function main() {
     const startTime = cleanStartTime(start.time);
     const price = ldPrice(ev);
     const photo = ldImage(ev);
-    const desc = ev.description ? cleanCardText(String(ev.description)).slice(0, 3000) : null;
+    const desc = ldDesc;
     // JSON-LD описания не несёт — берём текст со страницы (div.event-description), страница уже скачана.
-    const descPage = desc && desc.length >= 30 ? null : pageDescription(html);
+    const descPage = desc && desc.length >= 30 ? null : pageDesc;
     // Своё описание Мегатикс почти никогда не отдаёт (у 149 живых карточек текст пустой), но в
     // JSON-LD есть площадка, адрес, организатор и время. Собираем из них служебную строку —
     // это НЕ выдумка (все поля со страницы источника), но она даёт судье и читателю контекст:
