@@ -1377,9 +1377,17 @@ function jsonLdEvents(html) {
           const subs = (Array.isArray(node.subEvent) ? node.subEvent : node.subEvent ? [node.subEvent] : [])
             .filter((s) => s && s['@type'] === 'Event');
           const cities = new Set(subs.map(bzSubEventCity).filter(Boolean));
+          const sortedSubs = subs.slice().sort((a, b) => String(a.startDate || '').localeCompare(String(b.startDate || '')));
+          const earliest = sortedSubs[0];
+          const subDays = sortedSubs.map((s) => String(s.startDate || '').slice(0, 10));
+          const allConsecutive = subDays.every((d, i) => i === 0 || (Date.parse(d) - Date.parse(subDays[i - 1])) === 86400000);
           if (subs.length > 1 && cities.size > 1) {
-            const earliest = subs.slice().sort((a, b) => String(a.startDate || '').localeCompare(String(b.startDate || '')))[0];
             console.log(`  [bz-тур] страница несёт ${subs.length} ночи в ${cities.size} городах — берём первую (${earliest.startDate || '?'})`);
+            out.push(earliest);
+          } else if (subs.length > 1 && !allConsecutive) {
+            // Один город, даты НЕ подряд (кейс 420c: 26.12 и 02.01) — это не многодневный
+            // фестиваль и не прогон: родитель печатал недельный интервал на одну ночь.
+            console.log(`  [bz-серия] ${subs.length} вечера в одном городе на разные даты (${subDays.join(', ')}) — берём первый (${earliest.startDate || '?'})`);
             out.push(earliest);
           } else {
             out.push(node);
