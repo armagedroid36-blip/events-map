@@ -132,7 +132,15 @@ const CYPRUS_NOT_TOURIST = [
   },
   {
     group: 'политика/госвласть',
-    re: /(?<!\p{L})(?:депутат\p{L}*|мэр\p{L}*|выбор(?:ы|ов|ам|ах|ами)|голосовани\p{L}*|парти(?:я|и|ю|й|ей|ям|ях)|митинг\p{L}*|протестн\p{L}*\s+акци\p{L}*|пикет\p{L}*|референдум\p{L}*|законопроект\p{L}*|при[её]м\p{L}*\s+граждан|встреч\p{L}*\s+с\s+депутат\p{L}*|муниципальн\p{L}*\s+совет\p{L}*|совет\p{L}*\s+муниципалитет\p{L}*|молод[её]жн\p{L}*\s+совет\p{L}*|самоуправлени\p{L}*|общественн\p{L}*\s+слушан\p{L}*|сесси\p{L}*\s+совет\p{L}*)(?!\p{L})/iu,
+    // рус. «мэр / муниципальный совет / самоуправление» — только в НАЗВАНИИ: в описании
+    // это приглашение мэрии («Мэр, заместитель мэра и остальные члены Муниципального
+    // совета Strovolos приглашают…», карточка 59567306) — та же логика, что у греч. δήμαρχος.
+    desc: false,
+    re: /(?<!\p{L})(?:мэр\p{L}*|муниципальн\p{L}*\s+совет\p{L}*|совет\p{L}*\s+муниципалитет\p{L}*|самоуправлени\p{L}*)(?!\p{L})/iu,
+  },
+  {
+    group: 'политика/госвласть',
+    re: /(?<!\p{L})(?:депутат\p{L}*|выбор(?:ы|ов|ам|ах|ами)|голосовани\p{L}*|парти(?:я|и|ю|й|ей|ям|ях)|митинг\p{L}*|протестн\p{L}*\s+акци\p{L}*|пикет\p{L}*|референдум\p{L}*|законопроект\p{L}*|при[её]м\p{L}*\s+граждан|встреч\p{L}*\s+с\s+депутат\p{L}*|молод[её]жн\p{L}*\s+совет\p{L}*|общественн\p{L}*\s+слушан\p{L}*|сесси\p{L}*\s+совет\p{L}*)(?!\p{L})/iu,
   },
   {
     group: 'политика/госвласть',
@@ -143,7 +151,11 @@ const CYPRUS_NOT_TOURIST = [
   },
   {
     group: 'политика/госвласть',
-    re: /(?<![a-z\d])(?:deputy|mp|mayor|parliament\p{L}*|election\p{L}*|protest|rally|party\s+meeting|youth\s+council)(?![a-z\d])|municipal\s+council|council\s+(?:session|meeting)|public\s+hearing|referendum/iu,
+    // «deputy» голым словом ловило «Deputy Ministry of Tourism» в подписи
+    // «Verified through the Deputy Ministry of Tourism's official runners' guide»
+    // у спортивных событий (APHRODITE21@POLIS): это туристическое ведомство, не политика.
+    // Только «deputy minister / deputy of parliament» — там уже персона-политик.
+    re: /(?<![a-z\d])(?:deputy\s+(?:minister|of\s+parliament)|mp|mayor|parliament\p{L}*|election\p{L}*|protest|rally|party\s+meeting|youth\s+council)(?![a-z\d])|municipal\s+council|council\s+(?:session|meeting)|public\s+hearing|referendum/iu,
   },
   {
     group: 'деловое/профессиональное',
@@ -153,7 +165,7 @@ const CYPRUS_NOT_TOURIST = [
   },
   {
     group: 'местное сообщество',
-    re: /blood\s+drive|донорск\p{L}*|αιμοδοσ\p{L}*|parenting|родительств\p{L}*|школьн\p{L}*\s+конкурс\p{L}*|school\s+contest|цифровых\s+навык\p{L}*|digital\s+skills|55\+|пенсионер\p{L}*|(?<![a-z])residents(?![a-z])|(?<!\p{L})резидент\p{L}*|для\s+жителей|общин\p{L}*|творческ\p{L}*\s+лагер\p{L}*|creative\s+camp|community\s+(?:council|meeting|assembly|board|centre|center|hall)/iu,
+    re: /blood\s+drive|донорск\p{L}*|αιμοδοσ\p{L}*|parenting|родительств\p{L}*|школьн\p{L}*\s+конкурс\p{L}*|school\s+contest|цифровых\s+навык\p{L}*|digital\s+skills|55\+|пенсионер\p{L}*|(?<![a-z])residents(?![a-z])|(?<!\p{L})резидент\p{L}*|для\s+жителей|общин\p{L}*\s+(?:собрани\p{L}*|совет\p{L}*|сход\p{L}*|центр\p{L}*)|творческ\p{L}*\s+лагер\p{L}*|creative\s+camp|community\s+(?:council|meeting|assembly|board|centre|center|hall)/iu,
   },
 ];
 
