@@ -7036,13 +7036,19 @@ function weekFacts(list, lang, cells, cityPath, catById) {
 }
 
 /** Видимый блок #seo-week-block + микроразметка Items. */
-function weekPageHtml({ cityPath, lang, list, cells, catById }) {
+function weekPageHtml({ cityPath, lang, full, cells, catById }) {
   const en = lang === 'en';
   const start = cityTodayIso(cityPath);
   const end = weekEndIso(cityPath);
   const loc = en ? CAT_CITY_NAME_EN[cityPath] || cityPath : CITY_NAME_RU_LOCATIVE[cityPath];
   const range = en ? weekRangeEn(start, end) : weekRangeRu(start, end);
-  const { venues, free, catNames, cellLinks } = weekFacts(list, lang, cells, cityPath, catById);
+  // На странице — ближайшие WEEK_LIST_LIMIT событий окна, totalCount — сколько
+  // их всего (как на месячных: интро/FAQ/description называют полное число,
+  // список ограничен лимитом, «остальные» ведут на хаб города).
+  const list = (full || []).slice(0, WEEK_LIST_LIMIT);
+  const totalCount = (full || []).length;
+  const truncated = totalCount > list.length;
+  const { venues, free, catNames, cellLinks } = weekFacts(full || [], lang, cells, cityPath, catById);
   const hubHref = `${en ? '/en' : ''}/${cityPath}/`;
   const hubUrl = `${SITE_URL}${hubHref}`;
   const crumbChain = pageCrumbChain({
@@ -7054,9 +7060,13 @@ function weekPageHtml({ cityPath, lang, list, cells, catById }) {
   });
   const introParts = [];
   introParts.push(
-    en
-      ? `${list.length} events are on in ${loc} from ${range}: concerts, meetups, workshops and parties with dates, venues and prices.`
-      : `${list.length} событий проходит ${loc} с ${range}: концерты, встречи, мастер-классы и вечеринки с датами, площадками и ценами.`,
+    truncated
+      ? en
+        ? `Showing the ${list.length} nearest of ${totalCount} events this week: concerts, meetups, workshops and parties with dates, venues and prices.`
+        : `Показаны ${list.length} ближайших из ${totalCount} событий недели: концерты, встречи, мастер-классы и вечеринки с датами, площадками и ценами.`
+      : en
+        ? `${list.length} events are on in ${loc} from ${range}: concerts, meetups, workshops and parties with dates, venues and prices.`
+        : `${list.length} событий проходит ${loc} с ${range}: концерты, встречи, мастер-классы и вечеринки с датами, площадками и ценами.`,
   );
   if (venues.length) {
     introParts.push(
@@ -7106,12 +7116,16 @@ function weekPageHtml({ cityPath, lang, list, cells, catById }) {
     ? [
         [
           `What is there to do in ${loc} this week?`,
-          `${list.length} events from ${range}: ${catNames.join(', ') || 'concerts, meetups and workshops'}. The full list with dates and venues is on this page.`,
+          `${totalCount} events from ${range}: ${catNames.join(', ') || 'concerts, meetups and workshops'}. ${
+            truncated
+              ? `Showing the ${list.length} nearest of ${totalCount}: the rest of the week's events are on the city map.`
+              : 'The full list with dates and venues is on this page.'
+          }`,
         ],
         [
           'Are there free events?',
           free > 0
-            ? `Yes, ${free} of ${list.length} events are free to attend.`
+            ? `Yes, ${free} of ${totalCount} events are free to attend.`
             : 'All events on this week’s list are ticketed; prices are shown on each card.',
         ],
         [
@@ -7122,12 +7136,16 @@ function weekPageHtml({ cityPath, lang, list, cells, catById }) {
     : [
         [
           `Что интересного ${loc} на этой неделе?`,
-          `${list.length} событий с ${range}: ${catNames.join(', ') || 'концерты, встречи и мастер-классы'}. Полный список с датами и площадками — на этой странице.`,
+          `${totalCount} событий с ${range}: ${catNames.join(', ') || 'концерты, встречи и мастер-классы'}. ${
+            truncated
+              ? `Показаны ${list.length} ближайших из ${totalCount}: остальные события недели — на карте города.`
+              : 'Полный список с датами и площадками — на этой странице.'
+          }`,
         ],
         [
           'Есть ли бесплатные события?',
           free > 0
-            ? `Да, ${free} из ${list.length} событий — бесплатные.`
+            ? `Да, ${free} из ${totalCount} событий — бесплатные.`
             : 'Все события недели по билетам; цена указана в карточке.',
         ],
         [
@@ -7150,6 +7168,15 @@ function weekPageHtml({ cityPath, lang, list, cells, catById }) {
     ...rows,
     '  </ul>',
   ];
+  if (truncated) {
+    lines.push(
+      `  <p class="seo-week-more">${
+        en
+          ? `The remaining ${totalCount - list.length} of ${totalCount} events are on the city map:`
+          : `Остальные ${totalCount - list.length} из ${totalCount} событий — на карте города:`
+      } <a href="${esc(hubHref)}">${esc(en ? `all events in ${loc}` : `все события ${loc}`)}</a></p>`,
+    );
+  }
   if (cellLinks.length) {
     lines.push(
       `  <h2>${esc(en ? 'Categories this week' : 'Категории недели')}</h2>`,
@@ -8416,14 +8443,16 @@ async function main() {
   const weekBuilt = [];
   for (const c of CITY_PAGES) {
     if (!WEEK_READY_PATHS.has(c.path)) continue;
-    const listRu = weekCityEvents(events, c.path, 'ru').slice(0, WEEK_LIST_LIMIT);
+    const fullRu = weekCityEvents(events, c.path, 'ru');
+    const listRu = fullRu.slice(0, WEEK_LIST_LIMIT);
     if (listRu.length < WEEK_MIN_EVENTS) continue;
+    const totalRu = fullRu.length;
     const locRu = CITY_NAME_RU_LOCATIVE[c.path];
     const nameRu = CAT_CITY_CRUMB_RU[c.path] || c.path;
     const url = `${SITE_URL}/${c.path}/this-week/`;
     const enUrl = `${SITE_URL}/en/${c.path}/this-week/`;
-    const blockRu = weekPageHtml({ cityPath: c.path, lang: 'ru', list: listRu, cells, catById });
-    const factsRu = weekFacts(listRu, 'ru', cells, c.path, catById);
+    const blockRu = weekPageHtml({ cityPath: c.path, lang: 'ru', full: fullRu, cells, catById });
+    const factsRu = weekFacts(fullRu, 'ru', cells, c.path, catById);
     // Диапазон недели в title — тот же, что у SPA (applyWeekMeta в src/lib/seo.ts):
     // окно считается от локального «сегодня» города, поэтому статика и SPA
     // совпадают и по датам, и по тексту тайтла.
@@ -8431,7 +8460,7 @@ async function main() {
     const endRu = weekEndIso(c.path);
     const descRu = fitDescription(
       [
-        `${listRu.length} ${todayPlural(listRu.length)} ${locRu}: ${factsRu.catNames.join(', ') || 'концерты, встречи и мастер-классы'}.`,
+        `${totalRu} ${todayPlural(totalRu)} ${locRu}: ${factsRu.catNames.join(', ') || 'концерты, встречи и мастер-классы'}.`,
         factsRu.venues.length ? ` Площадки: ${factsRu.venues.join(', ')}.` : '',
         factsRu.free ? ` Бесплатных: ${factsRu.free}.` : '',
       ],
@@ -8439,7 +8468,8 @@ async function main() {
       false,
     );
     const titleRu = `События ${locRu} на этой неделе: ${weekRangeRu(startRu, endRu)} | MyPins`;
-    const listEn = weekCityEvents(events, c.path, 'en').slice(0, WEEK_LIST_LIMIT);
+    const fullEn = weekCityEvents(events, c.path, 'en');
+    const listEn = fullEn.slice(0, WEEK_LIST_LIMIT);
     const hasEn = listEn.length >= WEEK_MIN_EVENTS;
     writePage(baseHtml, `${c.path}/this-week`, {
       lang: 'ru',
@@ -8474,15 +8504,16 @@ async function main() {
     if (hasEn) hreflangPairs.set(url, enUrl);
     lastmods.set(url, cityTodayIso(c.path));
     weekPagesRu += 1;
-    weekBuilt.push(`${c.path} RU ${listRu.length}${hasEn ? ' +EN' : ''}`);
+    weekBuilt.push(`${c.path} RU ${listRu.length}/${totalRu}${hasEn ? ' +EN' : ''}`);
 
     if (hasEn) {
       const locEn = CAT_CITY_NAME_EN[c.path] || c.path;
-      const blockEn = weekPageHtml({ cityPath: c.path, lang: 'en', list: listEn, cells, catById });
-      const factsEn = weekFacts(listEn, 'en', cells, c.path, catById);
+      const blockEn = weekPageHtml({ cityPath: c.path, lang: 'en', full: fullEn, cells, catById });
+      const factsEn = weekFacts(fullEn, 'en', cells, c.path, catById);
+      const totalEn = fullEn.length;
       const descEn = fitDescription(
         [
-          `${listEn.length} ${listEn.length === 1 ? 'event' : 'events'} in ${locEn}: ${factsEn.catNames.join(', ') || 'concerts, meetups, workshops'}.`,
+          `${totalEn} ${totalEn === 1 ? 'event' : 'events'} in ${locEn}: ${factsEn.catNames.join(', ') || 'concerts, meetups, workshops'}.`,
           factsEn.venues.length ? ` Venues: ${factsEn.venues.join(', ')}.` : '',
           factsEn.free ? ` Free events: ${factsEn.free}.` : '',
         ],
