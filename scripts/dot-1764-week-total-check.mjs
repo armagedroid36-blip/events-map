@@ -33,29 +33,35 @@ const unescape = (s) =>
   String(s).replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
 // Реальное число событий окна недели считаем по тому же снимку, что читал
-// пре-рендер (dist/data/events-<city>.json: generated_at + карточки), тем же
-// правилом nextOccurrenceDate из src/lib/recurrence.ts. Иначе проверка «N ==
-// полное число» сверяла бы страницу сама с собой, а старый баг (50 вместо N)
-// проходил бы незамеченным.
+// пре-рендер (dist/data/events.json — полный активный набор: generated_at +
+// карточки), город — через cityPath/isCyprusCity из src/lib/address.ts, дата —
+// nextOccurrenceDate из src/lib/recurrence.ts. Иначе проверка «N == полное
+// число» сверяла бы страницу сама с собой, а старый баг (50 вместо N) проходил
+// бы незамеченным.
 import { readFileSync as readSync } from 'node:fs';
 const { createJiti } = await import('jiti');
 const jiti = createJiti(import.meta.url);
 const { nextOccurrenceDate } = await jiti.import(join(ROOT, 'src/lib/recurrence.ts'));
+const addr = await jiti.import(join(ROOT, 'src/lib/address.ts'));
 const { localTodayIso } = await import('./card-local-today.mjs');
 const addDays = (iso, n) => {
   const [y, m, d] = iso.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
 };
+let ALL_CARDS = null;
 const expectedTotal = (city, lang) => {
-  let j;
-  try {
-    j = JSON.parse(readSync(join(DIST, 'data', `events-${city}.json`), 'utf8'));
-  } catch {
-    return null;
+  if (!ALL_CARDS) {
+    try {
+      ALL_CARDS = JSON.parse(readSync(join(DIST, 'data', 'events.json'), 'utf8')).cards || [];
+    } catch {
+      return null;
+    }
   }
-  const start = localTodayIso(city, j.generated_at);
+  const start = localTodayIso(city, JSON.parse(readSync(join(DIST, 'data', 'events.json'), 'utf8')).generated_at);
   const end = addDays(start, 6);
-  return (j.cards || []).filter((c) => {
+  return ALL_CARDS.filter((c) => {
+    const inCity = city === 'cyprus' ? addr.isCyprusCity(c.city) : addr.cityPath(c.city) === city;
+    if (!inCity) return false;
     const n = nextOccurrenceDate(c, start);
     if (!n || n < start || n > end) return false;
     if (lang === 'en' && !(c.title_en || c.source_lang === 'en')) return false;
