@@ -25,8 +25,20 @@ const festival = wrap({
   ],
 });
 const plain = wrap({ '@type': 'Event', name: 'Обычное', startDate: '2027-04-01T18:00:00+00:00', location: loc('Пафос', 'Маркидио', 34.77, 32.42) });
+// Несколько сеансов В ОДИН ДЕНЬ (лог 25.12: 5 сеансов 26.12) — серия по датам тут ни при чём.
+const sameDayShows = wrap({
+  '@type': 'Event', name: 'Детский спектакль', startDate: '2026-12-26T09:15:00+00:00', endDate: '2026-12-26T20:00:00+00:00',
+  location: loc('Никосия', 'Театр', 35.17, 33.36),
+  subEvent: [
+    { '@type': 'Event', startDate: '2026-12-26T09:15:00+00:00', location: loc('Никосия', 'Театр', 35.17, 33.36) },
+    { '@type': 'Event', startDate: '2026-12-26T12:00:00+00:00', location: loc('Никосия', 'Театр', 35.17, 33.36) },
+    { '@type': 'Event', startDate: '2026-12-26T16:00:00+00:00', location: loc('Никосия', 'Театр', 35.17, 33.36) },
+    { '@type': 'Event', startDate: '2026-12-26T18:00:00+00:00', location: loc('Никосия', 'Театр', 35.17, 33.36) },
+    { '@type': 'Event', startDate: '2026-12-26T20:00:00+00:00', location: loc('Никосия', 'Театр', 35.17, 33.36) },
+  ],
+});
 
-let ok = 0; const total = 6;
+let ok = 0; const total = 8;
 {
   const e = jsonLdEvents(tour);
   assert.equal(e.length, 1); ok++;
@@ -44,5 +56,10 @@ let ok = 0; const total = 6;
   const e = jsonLdEvents(plain);
   assert.equal(e.length, 1);
   assert.equal(e[0].name, 'Обычное'); ok++;
+}
+{
+  const e = jsonLdEvents(sameDayShows);
+  assert.equal(e.length, 1); ok++;
+  assert.equal(e[0].endDate, '2026-12-26T20:00:00+00:00'); ok++;
 }
 console.log(`bz-tour-subevent: ${ok}/${total} OK`);

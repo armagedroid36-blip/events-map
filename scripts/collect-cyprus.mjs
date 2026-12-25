@@ -1381,15 +1381,20 @@ function jsonLdEvents(html) {
           const earliest = sortedSubs[0];
           const subDays = sortedSubs.map((s) => String(s.startDate || '').slice(0, 10));
           const allConsecutive = subDays.every((d, i) => i === 0 || (Date.parse(d) - Date.parse(subDays[i - 1])) === 86400000);
+          // Все subEvent в ОДИН день (несколько сеансов) — это не серия разных дат: оставляем
+          // родителя (его окно и есть «сеансы с первого по последний в этот день»), иначе
+          // терялись вечерние показы (лог 25.12: 5 сеансов 26.12 → брался один 09:15).
+          const sameDay = new Set(subDays).size === 1;
           if (subs.length > 1 && cities.size > 1) {
             console.log(`  [bz-тур] страница несёт ${subs.length} ночи в ${cities.size} городах — берём первую (${earliest.startDate || '?'})`);
             out.push(earliest);
-          } else if (subs.length > 1 && !allConsecutive) {
+          } else if (subs.length > 1 && !allConsecutive && !sameDay) {
             // Один город, даты НЕ подряд (кейс 420c: 26.12 и 02.01) — это не многодневный
             // фестиваль и не прогон: родитель печатал недельный интервал на одну ночь.
             console.log(`  [bz-серия] ${subs.length} вечера в одном городе на разные даты (${subDays.join(', ')}) — берём первый (${earliest.startDate || '?'})`);
             out.push(earliest);
           } else {
+            if (subs.length > 1 && sameDay) console.log(`  [bz-сеансы] ${subs.length} сеанса в один день (${subDays[0]}) — берём родителя`);
             out.push(node);
           }
         } else stack.push(...Object.values(node));
