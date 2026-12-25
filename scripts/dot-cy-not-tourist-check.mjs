@@ -20,6 +20,8 @@ const NEG = [
   ['общины = деревни, не общинное собрание', 'Six communities: шесть общин объединяют свои силы для Exapolis Run, дистанция 27,2 км'],
   // водоосвящение (59567306): приглашение мэрии в описании
   ['мэр/муниципальный совет приглашают — организатор', 'Мэр, заместитель мэра и остальные члены Муниципального совета Strovolos приглашают на водоосвящение'],
+  // 59567306 (description_en): «The Mayor … the Members of the Municipal Council of Strovolos invite you»
+  ['The Mayor / Municipal Council приглашают (EN) — организатор', 'The Mayor, the Deputy Mayor and the other Members of the Municipal Council of Strovolos invite you to the Blessing of the Waters'],
 ];
 const POS_DESC = [
   ['βουλευτές в описании', 'Στην εκδήλωση θα μιλήσουν βουλευτές του τόπου'],
@@ -35,6 +37,7 @@ const POS_TITLE = [
   ['elections (EN) в названии', 'Local elections night'],
   ['δήμαρχος в названии', 'Ανοιχτή συζήτηση με τον Δήμαρχο Λεμεσού'],
   ['политика (RU) в названии', 'Политика и общество: открытая встреча'],
+  ['mayor в названии — политическая встреча', 'Встреча с mayor города: открытый диалог'],
 ];
 
 let fail = 0;

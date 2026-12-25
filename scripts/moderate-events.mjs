@@ -202,8 +202,13 @@ async function decide(ev, budget) {
   // Кэшировать такое нельзя, иначе при живом ключе карточка ждёт RECHECK_HOURS
   // (24 ч) и в очереди висит старая причина отказа провайдера.
   const stale = !prevAt || isInfraVerdict(prev) || Date.now() - prevAt > RECHECK_HOURS * 3600 * 1000;
+  // Вердикт, вынесенный ТОЛЬКО правилами (engine='rules'), кэшем не считаем: сюда мы
+  // дошли лишь потому, что правила СЕЙЧАС возражений не нашли — значит правило с тех
+  // пор сузили (живой кейс 7658ff3c: not_tourist по «Municipality» в описании,
+  // правило сужено 25.12, а карточка ещё сутки висела бы на старом вердикте).
+  const rulesOnly = prev && prev.engine === 'rules' && !isInfraVerdict(prev);
 
-  if (prev && !changed && !stale) {
+  if (prev && !rulesOnly && !changed && !stale) {
     return {
       verdict: prev.verdict,
       flags: Array.isArray(prev.flags) ? prev.flags : [],

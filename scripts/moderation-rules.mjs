@@ -155,7 +155,15 @@ const CYPRUS_NOT_TOURIST = [
     // «Verified through the Deputy Ministry of Tourism's official runners' guide»
     // у спортивных событий (APHRODITE21@POLIS): это туристическое ведомство, не политика.
     // Только «deputy minister / deputy of parliament» — там уже персона-политик.
-    re: /(?<![a-z\d])(?:deputy\s+(?:minister|of\s+parliament)|mp|mayor|parliament\p{L}*|election\p{L}*|protest|rally|party\s+meeting|youth\s+council)(?![a-z\d])|municipal\s+council|council\s+(?:session|meeting)|public\s+hearing|referendum/iu,
+    re: /(?<![a-z\d])(?:deputy\s+(?:minister|of\s+parliament)|mp|parliament\p{L}*|election\p{L}*|protest|rally|party\s+meeting|youth\s+council)(?![a-z\d])|council\s+(?:session|meeting)|public\s+hearing|referendum/iu,
+  },
+  {
+    group: 'политика/госвласть',
+    // англ. «mayor / municipal council» — только в НАЗВАНИИ: в описании это приглашение
+    // мэрии (та же логика, что у рус. «мэр» и греч. δήμαρχος). Живой кейс 59567306:
+    // description_en «The Mayor … the Members of the Municipal Council of Strovolos invite you…».
+    desc: false,
+    re: /(?<![a-z\d])(?:mayor|municipal\s+council)(?![a-z\d])/iu,
   },
   {
     group: 'деловое/профессиональное',
