@@ -1391,8 +1391,18 @@ function jsonLdEvents(html) {
           } else if (subs.length > 1 && !allConsecutive && !sameDay) {
             // Один город, даты НЕ подряд (кейс 420c: 26.12 и 02.01) — это не многодневный
             // фестиваль и не прогон: родитель печатал недельный интервал на одну ночь.
-            console.log(`  [bz-серия] ${subs.length} вечера в одном городе на разные даты (${subDays.join(', ')}) — берём первый (${earliest.startDate || '?'})`);
-            out.push(earliest);
+            // 1783: раньше брали ТОЛЬКО первый вечер, а страница после первой вставки
+            // попадает в множество `websites` и больше не читается — остальные даты
+            // серии не доезжали до карты НИКОГДА (bz 3777 «Как Гринч украл Рождество»
+            // 13.12…06.01 и «CBC Business Dinner» 22.01…26.03 — живых карточек 0).
+            // Теперь каждый вечер — отдельной карточкой (ключ дедупа title|start_date
+            // разводит их по датам; уже собранные даты отсеются по `seen`).
+            const picked = sortedSubs.slice(0, 6);
+            console.log(`  [bz-серия] ${subs.length} вечера в одном городе на разные даты (${subDays.join(', ')}) — берём ${picked.length} отдельными карточками`);
+            for (const s of picked) {
+              if (!s.name && node.name) s.name = node.name;
+              out.push(s);
+            }
           } else {
             if (subs.length > 1 && sameDay) console.log(`  [bz-сеансы] ${subs.length} сеанса в один день (${subDays[0]}) — берём родителя`);
             out.push(node);
@@ -1530,13 +1540,15 @@ async function collectCyprusBz(seen, budget, websites = new Set(), bzPages = new
       continue; // страница уже разобрана в прошлых запусках — не тратим на неё время
     }
     scanned++;
-    let ev;
+    let evs = [];
     let pageUrl = url;
     let html = null;
     try {
       html = await fetchPartial(url, 25000);
       if (lastFetchUrl && lastFetchUrl !== url) pageUrl = lastFetchUrl;
-      ev = jsonLdEvents(html)[0];
+      // Страница-серия bz отдаёт НЕСКОЛЬКО Event (1783) — обрабатываем все, а не первый:
+      // иначе остальные даты серии терялись навсегда (страница уходит в `websites`).
+      evs = jsonLdEvents(html).slice(0, 6);
     } catch (e) {
       console.error(`  ${url.slice(-40)}: ${e.message}`);
       fails++;
@@ -1551,7 +1563,8 @@ async function collectCyprusBz(seen, budget, websites = new Set(), bzPages = new
       continue;
     }
     await new Promise((r) => setTimeout(r, 400)); // вежливая пауза между страницами
-    if (!ev) continue;
+    if (!evs.length) continue;
+    for (const ev of evs) {
     const title = decodeEntities(ev.name || '').trim();
     const start = cyDate(ev.startDate);
     if (!title || !start) continue;
@@ -1616,6 +1629,7 @@ async function collectCyprusBz(seen, budget, websites = new Set(), bzPages = new
       const pg = canonBzPage(row.website);
       if (pg) bzPages.add(pg);
     }
+    } // for (const ev of evs)
   }
   console.log(
     `  Cyprus.BZ: просмотрено страниц ${scanned}, добавлено ${added}`

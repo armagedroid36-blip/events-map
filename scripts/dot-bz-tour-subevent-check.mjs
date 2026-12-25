@@ -38,7 +38,19 @@ const sameDayShows = wrap({
   ],
 });
 
-let ok = 0; const total = 8;
+// Один город, даты НЕ подряд (1783): каждый вечер — отдельной карточкой, без интервала
+// (раньше брался только первый, а страница уходила в `websites` и остальные даты терялись).
+const oneCitySeries = wrap({
+  '@type': 'Event', name: 'Как Гринч украл Рождество', startDate: '2026-12-13T12:00:00+00:00', endDate: '2027-01-06T14:00:00+00:00',
+  location: loc('Никосия', 'Театр', 35.17, 33.36),
+  subEvent: [
+    { '@type': 'Event', startDate: '2026-12-26T12:00:00+00:00', location: loc('Никосия', 'Театр', 35.17, 33.36) },
+    { '@type': 'Event', startDate: '2026-12-13T12:00:00+00:00', location: loc('Никосия', 'Театр', 35.17, 33.36) },
+    { '@type': 'Event', startDate: '2027-01-06T12:00:00+00:00', location: loc('Никосия', 'Театр', 35.17, 33.36) },
+  ],
+});
+
+let ok = 0; const total = 11;
 {
   const e = jsonLdEvents(tour);
   assert.equal(e.length, 1); ok++;
@@ -61,5 +73,11 @@ let ok = 0; const total = 8;
   const e = jsonLdEvents(sameDayShows);
   assert.equal(e.length, 1); ok++;
   assert.equal(e[0].endDate, '2026-12-26T20:00:00+00:00'); ok++;
+}
+{
+  const e = jsonLdEvents(oneCitySeries);
+  assert.equal(e.length, 3); ok++;
+  assert.deepEqual(e.map((x) => String(x.startDate).slice(0, 10)), ['2026-12-13', '2026-12-26', '2027-01-06']); ok++;
+  assert.equal(e.every((x) => x.endDate === undefined && x.name === 'Как Гринч украл Рождество'), true); ok++;
 }
 console.log(`bz-tour-subevent: ${ok}/${total} OK`);
