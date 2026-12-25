@@ -811,9 +811,31 @@ function canonBzPage(u) {
   return m ? `cyprus.bz/event/${m[1].toLowerCase()}` : null;
 }
 
+// Страницы-серии Cyprus.BZ: каноническая страница, давшая ≥2 карточки на РАЗНЫЕ даты
+// (subEvent[] в JSON-LD). Только их сборщик перечитывает повторно (см. bzPageSkip).
+function bzSeriesPagesFrom(rows) {
+  const dates = new Map();
+  for (const e of (rows || [])) {
+    const pg = canonBzPage(e && e.website);
+    if (!pg) continue;
+    if (!dates.has(pg)) dates.set(pg, new Set());
+    const d = String((e && e.start_date) || '').slice(0, 10);
+    if (d) dates.get(pg).add(d);
+  }
+  return new Set([...dates].filter(([, s]) => s.size >= 2).map(([pg]) => pg));
+}
+
+// Решение «пропустить страницу bz без скачивания»: серия из bzSeriesPages идёт в обход
+// page-skip (уже собранные даты отсеет seen по title|start_date).
+function bzPageSkip(url, websites, bzPages, bzSeriesPages) {
+  const canon = canonBzPage(url);
+  if (canon && bzSeriesPages && bzSeriesPages.has(canon)) return false;
+  return websites.has(url) || !!(canon && bzPages.has(canon));
+}
+
 // ===== Дедупликация по базе =====
 async function existingKeys() {
-  if (!db) return { keys: new Set(), websites: new Set(), venues: new Map(), rows: 0 };
+  if (!db) return { keys: new Set(), websites: new Set(), bzPages: new Set(), bzSeriesPages: new Set(), venues: new Map(), rows: 0 };
   let data;
   try {
     // Постранично (selectAll): PostgREST отдаёт максимум 1000 строк на запрос,
@@ -840,7 +862,11 @@ async function existingKeys() {
   // Канонические страницы Cyprus.BZ: одна страница под разными слагами
   // (ru/en) — по этому набору копия события не скачивается и не вставляется.
   const bzPages = new Set(rows.map((e) => canonBzPage(e.website)).filter(Boolean));
-  return { keys, websites, bzPages, rows: rows.length, venues: buildVenueCityRegistry(rows) };
+  // Страницы-серии Cyprus.BZ: одна страница отдала НЕСКОЛЬКО Event на разные даты
+  // (subEvent). Их надо перечитывать, иначе page-skip по websites/bzPages навсегда
+  // закрывает страницу и новые даты серии (добавленные позже) не доезжают.
+  const bzSeriesPages = bzSeriesPagesFrom(rows);
+  return { keys, websites, bzPages, bzSeriesPages, rows: rows.length, venues: buildVenueCityRegistry(rows) };
 }
 
 // ===== Запись события =====
@@ -1465,7 +1491,7 @@ async function bzVenueGeo(html, pageUrl = '') {
   return out;
 }
 
-async function collectCyprusBz(seen, budget, websites = new Set(), bzPages = new Set()) {
+async function collectCyprusBz(seen, budget, websites = new Set(), bzPages = new Set(), bzSeriesPages = new Set()) {
   let added = 0;
   const deadline = Date.now() + BUDGET.cyprusbz;
   console.log('Собираю: Cyprus.BZ (русскоязычная афиша)...');
@@ -1500,6 +1526,11 @@ async function collectCyprusBz(seen, budget, websites = new Set(), bzPages = new
   const freshCut = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
   const fresh = items.filter((i) => i.lastmod >= freshCut).map((i) => i.url);
   const rest = items.filter((i) => i.lastmod < freshCut).map((i) => i.url);
+  // Перечитываем ТОЛЬКО активные страницы-серии (lastmod свежий) — старые серии
+  // с прошедшими датами остаются под page-skip и время бюджета не едят.
+  const freshCanons = new Set(fresh.map((u) => canonBzPage(u)).filter(Boolean));
+  const seriesToRead = new Set([...bzSeriesPages].filter((pg) => freshCanons.has(pg)));
+  if (seriesToRead.size) console.log(`  [bz-серия-перечитка] страниц-серий в свежей секции: ${seriesToRead.size}`);
   console.log(`  страниц событий в sitemap: ${items.length} (свежих ${fresh.length})`);
   const bzSkip = Number(process.env.BZ_SITEMAP_SKIP || 0)
     || Math.floor(Date.now() / 86400000) * 150;
@@ -1534,7 +1565,7 @@ async function collectCyprusBz(seen, budget, websites = new Set(), bzPages = new
     if (added >= budget || Date.now() > deadline || fails >= 8) break;
     const sinceAdd = lastAddScanned < 0 ? scanned : scanned - lastAddScanned;
     if (sinceAdd >= ZERO_YIELD_STOP) { zeroYieldStop = true; break; }
-    if (websites.has(url) || (canonBzPage(url) && bzPages.has(canonBzPage(url)))) {
+    if (bzPageSkip(url, websites, bzPages, seriesToRead)) {
       stats.skipped++;
       if (canonBzPage(url) && bzPages.has(canonBzPage(url))) stats.bzDup++;
       continue; // страница уже разобрана в прошлых запусках — не тратим на неё время
@@ -1557,7 +1588,7 @@ async function collectCyprusBz(seen, budget, websites = new Set(), bzPages = new
     fails = 0;
     // Источник слил страницу в другую (301): если каноническая уже в базе — это
     // та же карточка, вставлять копию нельзя (иначе на карте две метки одного события).
-    if (pageUrl !== url && (websites.has(pageUrl) || (canonBzPage(pageUrl) && bzPages.has(canonBzPage(pageUrl))))) {
+    if (pageUrl !== url && bzPageSkip(pageUrl, websites, bzPages, seriesToRead)) {
       stats.skipped++;
       stats.bzDup++;
       continue;
@@ -1732,12 +1763,12 @@ async function collectCyprusBzCities(seen, budget, bzPages = new Set()) {
 
 // ===== Основной цикл =====
 async function main() {
-  const { keys: seen, websites, bzPages, rows: dbRows, venues } = await existingKeys();
+  const { keys: seen, websites, bzPages, bzSeriesPages, rows: dbRows, venues } = await existingKeys();
   const started = new Date();
   console.log(
     `Старт сбора событий Кипра${DRY_RUN ? ' (DRY_RUN)' : ''}. `
     + `Уже в базе строк: ${dbRows}, ключей дублей: ${seen.size}, ссылок источников: ${websites.size}, `
-    + `канонических страниц Cyprus.BZ: ${bzPages.size}`,
+    + `канонических страниц Cyprus.BZ: ${bzPages.size}, страниц-серий: ${bzSeriesPages.size}`,
   );
 
   // VisitCyprus отдаёт небольшой официальный календарь (~30 событий),
@@ -1748,7 +1779,7 @@ async function main() {
     await collectCyprusBzCities(seen, Math.min(25, Math.max(0, MAX_EVENTS - stats.visitcyprus - stats.cyprusnow)), bzPages);
   }
   if (want('cyprusbz')) {
-    await collectCyprusBz(seen, Math.max(0, MAX_EVENTS - stats.visitcyprus - stats.cyprusnow - stats.cyprusbzCities), websites, bzPages);
+    await collectCyprusBz(seen, Math.max(0, MAX_EVENTS - stats.visitcyprus - stats.cyprusnow - stats.cyprusbzCities), websites, bzPages, bzSeriesPages);
   }
 
   const mins = ((Date.now() - started) / 60000).toFixed(1);
@@ -1760,7 +1791,7 @@ async function main() {
   );
 }
 
-export { jsonLdEvents, canonBzPage, cnCoverBySlug, cnPhotosFor, geoQueryParts, placeFromDescription, geocodePlaceHint, countryFieldFallback, haversineKm, isCountryCentroid, isCoarsePin, cardAddress, titleVillageCandidates, titleVillageAccept, TITLE_GEO_BUDGET, cityRu, CY_CITIES, nearestCity };
+export { jsonLdEvents, canonBzPage, bzSeriesPagesFrom, bzPageSkip, cnCoverBySlug, cnPhotosFor, geoQueryParts, placeFromDescription, geocodePlaceHint, countryFieldFallback, haversineKm, isCountryCentroid, isCoarsePin, cardAddress, titleVillageCandidates, titleVillageAccept, TITLE_GEO_BUDGET, cityRu, CY_CITIES, nearestCity };
 
 // Модуль можно импортировать (скрипты проверки) — тогда сбор не запускается.
 const isDirectRun = /collect-cyprus\.mjs$/.test((process.argv[1] || '').replace(/\\/g, '/'));
