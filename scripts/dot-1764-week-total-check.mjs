@@ -26,7 +26,6 @@ const arg = (name, def) => {
   return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : def;
 };
 const DIST = join(ROOT, arg('dist', 'dist'));
-const SITE = 'https://mypins.site';
 const CITIES = ['bali', 'da-nang', 'nha-trang', 'cyprus', 'nicosia', 'limassol', 'larnaca', 'paphos'];
 const LIMIT = 50;
 

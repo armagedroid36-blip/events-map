@@ -144,7 +144,7 @@ export default function CityWeek({ path }: { path: CityPath }) {
         return Boolean(next) && next >= start && next <= end && Boolean(ev.title_en || ev.source_lang === 'en');
       }).length >= WEEK_MIN_EVENTS
     );
-  }, [events, path]);
+  }, [events, path, today]);
 
   const applyMeta = useCallback(() => {
     if (!events) return;
