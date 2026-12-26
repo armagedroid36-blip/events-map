@@ -1559,6 +1559,7 @@ async function collectCyprusBz(seen, budget, websites = new Set(), bzPages = new
   // глубокие страницы достаются следующим прогонам.
   const ZERO_YIELD_STOP = Number(process.env.BZ_ZERO_YIELD_STOP || 80);
   let zeroYieldStop = false;
+  let stalePages = 0; // страниц, у которых все даты вне окна (бюджет нулевой отдачи не тратят)
   let venueLookups = 0; // запросов страниц площадок за прогон (каждая ~1-3 с)
   const MAX_VENUE_LOOKUPS = 30;
   for (const url of queue) {
@@ -1580,6 +1581,21 @@ async function collectCyprusBz(seen, budget, websites = new Set(), bzPages = new
       // Страница-серия bz отдаёт НЕСКОЛЬКО Event (1783) — обрабатываем все, а не первый:
       // иначе остальные даты серии терялись навсегда (страница уходит в `websites`).
       evs = jsonLdEvents(html).slice(0, 6);
+      // Страница, у которой ВСЕ даты вне окна (прошлое / дальше горизонта), в
+      // `websites` не попадает и читается снова каждый прогон. Такие страницы
+      // не доказывают, что хвост афиши пуст, поэтому бюджет «нулевой отдачи»
+      // они не съедают (без этого голова свежей секции = ровно 80 страниц
+      // прошедших событий давала обрыв `просмотрено 80, добавлено 0` и до
+      // ротации хвоста дело не доходило никогда).
+      const inWindow = evs.some((ev) => {
+        const d = cyDate(ev.startDate);
+        return d && d >= todayStr() && d <= horizonStr();
+      });
+      if (evs.length && !inWindow) {
+        stalePages++;
+        scanned--;
+        continue;
+      }
     } catch (e) {
       console.error(`  ${url.slice(-40)}: ${e.message}`);
       fails++;
@@ -1666,7 +1682,8 @@ async function collectCyprusBz(seen, budget, websites = new Set(), bzPages = new
     `  Cyprus.BZ: просмотрено страниц ${scanned}, добавлено ${added}`
     + (Date.now() > deadline ? ' (бюджет времени источника исчерпан)' : '')
     + (zeroYieldStop ? ` (обрыв: ${scanned} страниц подряд без единого добавления)` : '')
-    + (fails >= 8 ? ' (сервер перестал отвечать)' : ''),
+    + (fails >= 8 ? ' (сервер перестал отвечать)' : '')
+    + (stalePages ? `, страниц вне окна ${stalePages}` : ''),
   );
   stats.cyprusbz = added;
   return added;
