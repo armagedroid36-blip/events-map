@@ -12,7 +12,7 @@
 // Запуск: node scripts/dot-1660-local-today-landings.mjs [--dist dist]
 
 import { existsSync, readFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { isAbsolute, join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cityZone, localTodayIso, utcTodayIso } from './card-local-today.mjs';
 
@@ -21,7 +21,7 @@ const arg = (name, def) => {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : def;
 };
-const DIST = join(ROOT, arg('dist', 'dist'));
+const DIST = isAbsolute(arg('dist', 'dist')) ? arg('dist', 'dist') : join(ROOT, arg('dist', 'dist'));
 
 let ok = 0;
 let bad = 0;
@@ -73,21 +73,19 @@ const enDate = (iso) => {
   const [y, m, d] = iso.split('-').map(Number);
   return `${MONTHS_EN[m - 1]} ${d}, ${y}`;
 };
-/** «21–27 декабря 2026» / «30 ноября – 6 декабря 2026» — как weekRangeRu в пре-рендере. */
+/** «21–27 декабря 2026» / «26 декабря – 1 января 2027» — как weekRangeRu в пре-рендере (год один раз). */
 const weekRangeRu = (start, end) => {
   const [ys, ms, ds] = start.split('-').map(Number);
   const [ye, me, de] = end.split('-').map(Number);
   if (ys === ye && ms === me) return `${ds}–${de} ${MONTHS_RU[ms - 1]} ${ys}`;
-  if (ys === ye) return `${ds} ${MONTHS_RU[ms - 1]} – ${de} ${MONTHS_RU[me - 1]} ${ye}`;
-  return `${ds} ${MONTHS_RU[ms - 1]} ${ys} – ${de} ${MONTHS_RU[me - 1]} ${ye}`;
+  return `${ds} ${MONTHS_RU[ms - 1]} – ${de} ${MONTHS_RU[me - 1]} ${ye}`;
 };
-/** «December 21–27, 2026» — как weekRangeEn в пре-рендере. */
+/** «December 21–27, 2026» / «December 26 – January 1, 2027» — как weekRangeEn в пре-рендере. */
 const weekRangeEn = (start, end) => {
   const [ys, ms, ds] = start.split('-').map(Number);
   const [ye, me, de] = end.split('-').map(Number);
   if (ys === ye && ms === me) return `${MONTHS_EN[ms - 1]} ${ds}–${de}, ${ys}`;
-  if (ys === ye) return `${MONTHS_EN[ms - 1]} ${ds} – ${MONTHS_EN[me - 1]} ${de}, ${ye}`;
-  return `${MONTHS_EN[ms - 1]} ${ds}, ${ys} – ${MONTHS_EN[me - 1]} ${de}, ${ye}`;
+  return `${MONTHS_EN[ms - 1]} ${ds} – ${MONTHS_EN[me - 1]} ${de}, ${ye}`;
 };
 
 if (!existsSync(DIST)) {

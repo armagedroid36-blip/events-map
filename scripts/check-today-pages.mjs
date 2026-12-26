@@ -18,7 +18,7 @@
 // Код возврата 1 — есть провалы.
 
 import { existsSync, readFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { isAbsolute, join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -26,7 +26,7 @@ const arg = (name, def) => {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : def;
 };
-const DIST = join(ROOT, arg('dist', 'dist'));
+const DIST = isAbsolute(arg('dist', 'dist')) ? arg('dist', 'dist') : join(ROOT, arg('dist', 'dist'));
 const SITE = 'https://mypins.site';
 const CITIES = ['bali', 'da-nang', 'nha-trang', 'cyprus', 'nicosia', 'limassol', 'larnaca', 'paphos'];
 
