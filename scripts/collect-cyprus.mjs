@@ -1205,6 +1205,30 @@ async function loadCyprusNowFeed(citySlug, deadline) {
   return events;
 }
 
+// Тип события и часы работы из СОБСТВЕННОЙ таксономии Cyprus Now (`taxonomy_shelves`:
+// «culture/exhibitions» и т.п. + `opening_schedule`/`parent_schedule`). У 13 карточек
+// выставок слота 16:30Z 26.12.2026 (Lost & Found ×9, ΔS ≥ 0 ×3, Sanctuary of Calliope)
+// описание ленты пустое, LLM-классификатор по одному названию ставил meetup/lecture/tour,
+// а LLM-судья честно отдавал unclear («название не говорит, что за событие») — карточки
+// не выходили из очереди никогда. Описание собираем из фактов источника, не выдумываем.
+const CN_SHELF_RU = {
+  'culture/exhibitions': 'Выставка',
+  'theatre/shows': 'Спектакль',
+  'culture/theatre': 'Спектакль',
+  'dance/shows': 'Танцевальный спектакль',
+};
+export function cnFactsDescription(ev) {
+  if (!ev) return '';
+  const shelves = Array.isArray(ev.taxonomy_shelves) ? ev.taxonomy_shelves.map(String) : [];
+  const label = shelves.map((s) => CN_SHELF_RU[s]).find(Boolean);
+  const sched = String(ev.opening_schedule || ev.parent_schedule || '').trim();
+  const parts = [];
+  if (label) parts.push(`${label}.`);
+  if (sched) parts.push(`Часы работы: ${sched}.`);
+  if (ev.is_free === true) parts.push('Вход свободный.');
+  return parts.join(' ');
+}
+
 async function collectCyprusNow(seen, budget, websites = new Set(), venueCities = new Map()) {
   const deadline = Date.now() + BUDGET.cyprusnow;
   let added = 0;
@@ -1324,7 +1348,7 @@ async function collectCyprusNow(seen, budget, websites = new Set(), venueCities 
       // снимает cleanEndTime ниже: иначе карточка печатает «20:30–19:00» / «20:00–20:00».
       const row = await buildRow({
         title,
-        description: stripHtml(ev.description || ev.excerpt || ''),
+        description: stripHtml(ev.description || ev.excerpt || '') || cnFactsDescription(ev),
         lang: 'en',
         start_date: start,
         end_date: cyEndDate,
@@ -1343,7 +1367,7 @@ async function collectCyprusNow(seen, budget, websites = new Set(), venueCities 
         price: Number.isFinite(priceNum) ? priceNum : null,
         currency: Number.isFinite(priceNum) ? 'eur' : null,
         category: 'festival',
-        catHint: `Источник: агрегатор Cyprus Now, город ${citySlug}. Тип: ${ev.category || ev.type || 'не указан'}`,
+        catHint: `Источник: агрегатор Cyprus Now, город ${citySlug}. Тип: ${ev.category || ev.type || 'не указан'}; раздел: ${(Array.isArray(ev.taxonomy_shelves) ? ev.taxonomy_shelves : []).join(', ') || 'не указан'}`,
       });
       if (await save(row, seen, { seriesCount: Number(ev.series_count) || 0 })) {
         added++;
