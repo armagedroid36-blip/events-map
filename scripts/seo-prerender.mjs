@@ -6953,22 +6953,25 @@ function weekEndIso(cityPath) {
   return addDaysIso(cityTodayIso(cityPath), 6);
 }
 
-/** «16–22 ноября 2026»; на границе месяцев — «30 ноября – 6 декабря 2026». */
+/**
+ * «16–22 ноября 2026»; на границе месяцев/лет — «26 декабря – 1 января 2027»
+ * (год один раз, в конце — компактная форма SPA, CityWeek.weekRange и
+ * seo.ts weekRangeText): иначе title на новогодней неделе вырастал до 72–75
+ * знаков и обрезался в выдаче.
+ */
 function weekRangeRu(start, end) {
   const [ys, ms, ds] = start.split('-').map(Number);
   const [ye, me, de] = end.split('-').map(Number);
   if (ys === ye && ms === me) return `${ds}–${de} ${RU_MONTHS_GEN[ms - 1]} ${ys}`;
-  if (ys === ye) return `${ds} ${RU_MONTHS_GEN[ms - 1]} – ${de} ${RU_MONTHS_GEN[me - 1]} ${ye}`;
-  return `${ds} ${RU_MONTHS_GEN[ms - 1]} ${ys} – ${de} ${RU_MONTHS_GEN[me - 1]} ${ye}`;
+  return `${ds} ${RU_MONTHS_GEN[ms - 1]} – ${de} ${RU_MONTHS_GEN[me - 1]} ${ye}`;
 }
 
-/** «November 16–22, 2026». */
+/** «November 16–22, 2026»; на границе лет — «December 26 – January 1, 2027» (как SPA). */
 function weekRangeEn(start, end) {
   const [ys, ms, ds] = start.split('-').map(Number);
   const [ye, me, de] = end.split('-').map(Number);
   if (ys === ye && ms === me) return `${EN_MONTHS_FULL[ms - 1]} ${ds}–${de}, ${ys}`;
-  if (ys === ye) return `${EN_MONTHS_FULL[ms - 1]} ${ds} – ${EN_MONTHS_FULL[me - 1]} ${de}, ${ye}`;
-  return `${EN_MONTHS_FULL[ms - 1]} ${ds}, ${ys} – ${EN_MONTHS_FULL[me - 1]} ${de}, ${ye}`;
+  return `${EN_MONTHS_FULL[ms - 1]} ${ds} – ${EN_MONTHS_FULL[me - 1]} ${de}, ${ye}`;
 }
 
 /** События города в окне недели (для EN — только с английской версией). */
