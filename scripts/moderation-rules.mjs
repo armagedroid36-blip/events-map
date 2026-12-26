@@ -173,7 +173,16 @@ const CYPRUS_NOT_TOURIST = [
   },
   {
     group: 'местное сообщество',
-    re: /blood\s+drive|донорск\p{L}*|αιμοδοσ\p{L}*|parenting|родительств\p{L}*|школьн\p{L}*\s+конкурс\p{L}*|school\s+contest|цифровых\s+навык\p{L}*|digital\s+skills|55\+|пенсионер\p{L}*|(?<![a-z])residents(?![a-z])|(?<!\p{L})резидент\p{L}*|для\s+жителей|общин\p{L}*\s+(?:собрани\p{L}*|совет\p{L}*|сход\p{L}*|центр\p{L}*)|творческ\p{L}*\s+лагер\p{L}*|creative\s+camp|community\s+(?:council|meeting|assembly|board|centre|center|hall)/iu,
+    re: /blood\s+drive|донорск\p{L}*|αιμοδοσ\p{L}*|parenting|родительств\p{L}*|школьн\p{L}*\s+конкурс\p{L}*|school\s+contest|цифровых\s+навык\p{L}*|digital\s+skills|55\+|пенсионер\p{L}*|(?<![a-z])residents(?![a-z])|(?<!\p{L})резидент\p{L}*|для\s+жителей|творческ\p{L}*\s+лагер\p{L}*|creative\s+camp/iu,
+  },
+  {
+    group: 'местное сообщество',
+    // Заседание общинного совета / community council, hall, centre — только в НАЗВАНИИ:
+    // в ОПИСАНИИ это чаще МЕСТО сбора («Место сбора — у здания общинного совета,
+    // площадь Sofokli Poyiatzi, 1», карточка 80b7c0b5 ретроавтобус по деревням) —
+    // такая примета площадки не делает событие «не для туристов».
+    desc: false,
+    re: /общин\p{L}*\s+(?:собрани\p{L}*|совет\p{L}*|сход\p{L}*|центр\p{L}*)|community\s+(?:council|meeting|assembly|board|centre|center|hall)/iu,
   },
 ];
 
