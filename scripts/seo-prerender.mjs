@@ -6491,6 +6491,45 @@ function catMonthKeys() {
   return monthHorizonKeys().slice(1);
 }
 
+/** Видимый текст SEO-блока (без тегов и скриптов) — для гейта уникальности. */
+function seoBlockText(html) {
+  return String(html || '')
+    .replace(/<script[\s\S]*?<\/script>/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Схожесть текстов = 2*LCS/(lenA+lenB) — аналог difflib.SequenceMatcher.ratio()
+ *  с autojunk=False (симметрично). Гейт уникальности: max ≤ 0.60 (≥40% уникальности). */
+function textSimilarity(a, b) {
+  if (!a || !b) return 0;
+  const n = a.length;
+  const m = b.length;
+  const prev = new Uint16Array(m + 1);
+  const cur = new Uint16Array(m + 1);
+  for (let i = 1; i <= n; i += 1) {
+    const ca = a.charCodeAt(i - 1);
+    for (let j = 1; j <= m; j += 1) {
+      cur[j] = ca === b.charCodeAt(j - 1) ? prev[j - 1] + 1 : prev[j] > cur[j - 1] ? prev[j] : cur[j - 1];
+    }
+    prev.set(cur);
+    cur.fill(0);
+  }
+  return (2 * prev[m]) / (n + m);
+}
+
+/** Уже опубликованные тексты батча «город × категория × месяц» (по городу,
+ *  категории и языку) — для гейта уникальности новых страниц. */
+const CATMONTH_TEXTS = new Map();
+const CATMONTH_SIM_LIMIT = 0.6;
+
 /** События ячейки (город × категория) в окне месяца; EN — только с EN-версией. */
 function catMonthEvents(allEvents, cityPath, catId, monthKey, lang = 'ru') {
   const w = monthWindow(monthKey);
@@ -9125,6 +9164,7 @@ async function main() {
   let catMonthPagesRu = 0;
   let catMonthPagesEn = 0;
   const catMonthBuilt = [];
+  const catMonthSkipped = [];
   for (const [cmKey, cmFlags] of CATMONTH_READY) {
     const [cmCity, cmCatId, cmMonth] = cmKey.split('|');
     const cmCat = catById.get(cmCatId);
@@ -9147,6 +9187,28 @@ async function main() {
       items: itemsRu,
       total: totalRu,
     });
+    // ГЕЙТ УНИКАЛЬНОСТИ: текст страницы сравнивается с уже опубликованными
+    // страницами той же ячейки (другие месяцы) — max схожесть ≤ 0.60;
+    // не прошла — не публикуем (и EN её пары тоже) и пишем в лог сборки.
+    const cmGateKeyRu = `${cmCity}|${cmCatId}|ru`;
+    const cmPeerRu = CATMONTH_TEXTS.get(cmGateKeyRu) || [];
+    const cmTextRu = seoBlockText(blockRu.html);
+    let cmWorst = 0;
+    let cmWorstPeer = '';
+    for (const peer of cmPeerRu) {
+      const sim = textSimilarity(cmTextRu, peer.text);
+      if (sim > cmWorst) {
+        cmWorst = sim;
+        cmWorstPeer = peer.monthKey;
+      }
+    }
+    if (cmWorst > CATMONTH_SIM_LIMIT) {
+      console.log(
+        `  «категория × месяц»: ${cmCity}/${cmCatId}/${cmMonth} RU пропущена — схожесть ${cmWorst.toFixed(3)} > ${CATMONTH_SIM_LIMIT} с ${cmWorstPeer}`,
+      );
+      catMonthSkipped.push(`${cmCity}/${cmCatId}/${cmMonth} ${cmWorst.toFixed(3)}`);
+      continue;
+    }
     writePage(baseHtml, `${cmCity}/${cmCatId}/${cmMonth}`, {
       lang: 'ru',
       title: titleRu,
@@ -9185,6 +9247,8 @@ async function main() {
     lastmods.set(url, TODAY_ISO);
     catMonthPagesRu += 1;
     catMonthBuilt.push(`${cmCity}/${cmCatId}/${cmMonth} ${totalRu}${paired ? '+EN' : ''}`);
+    if (!CATMONTH_TEXTS.has(cmGateKeyRu)) CATMONTH_TEXTS.set(cmGateKeyRu, []);
+    CATMONTH_TEXTS.get(cmGateKeyRu).push({ monthKey: cmMonth, text: cmTextRu });
 
     if (paired) {
       const itemsEn = catMonthEvents(events, cmCity, cmCatId, cmMonth, 'en');
@@ -9201,6 +9265,25 @@ async function main() {
         items: itemsEn,
         total: totalEn,
       });
+      const cmGateKeyEn = `${cmCity}|${cmCatId}|en`;
+      const cmPeerEn = CATMONTH_TEXTS.get(cmGateKeyEn) || [];
+      const cmTextEn = seoBlockText(blockEn.html);
+      let cmWorstEn = 0;
+      let cmWorstPeerEn = '';
+      for (const peer of cmPeerEn) {
+        const sim = textSimilarity(cmTextEn, peer.text);
+        if (sim > cmWorstEn) {
+          cmWorstEn = sim;
+          cmWorstPeerEn = peer.monthKey;
+        }
+      }
+      if (cmWorstEn > CATMONTH_SIM_LIMIT) {
+        console.log(
+          `  «категория × месяц»: en/${cmCity}/${cmCatId}/${cmMonth} пропущена — схожесть ${cmWorstEn.toFixed(3)} > ${CATMONTH_SIM_LIMIT} с ${cmWorstPeerEn}`,
+        );
+        catMonthSkipped.push(`en/${cmCity}/${cmCatId}/${cmMonth} ${cmWorstEn.toFixed(3)}`);
+        continue;
+      }
       writePage(baseHtml, `en/${cmCity}/${cmCatId}/${cmMonth}`, {
         lang: 'en',
         title: titleEn,
@@ -9232,7 +9315,14 @@ async function main() {
       locs.push(enUrl);
       lastmods.set(enUrl, TODAY_ISO);
       catMonthPagesEn += 1;
+      if (!CATMONTH_TEXTS.has(cmGateKeyEn)) CATMONTH_TEXTS.set(cmGateKeyEn, []);
+      CATMONTH_TEXTS.get(cmGateKeyEn).push({ monthKey: cmMonth, text: cmTextEn });
     }
+  }
+  if (catMonthSkipped.length) {
+    console.log(
+      `  «категория × месяц»: пропущено по уникальности (> ${CATMONTH_SIM_LIMIT}) ${catMonthSkipped.length}: ${catMonthSkipped.join('; ')}`,
+    );
   }
   console.log(
     `  «город × категория × месяц»: страниц RU ${catMonthPagesRu}, EN ${catMonthPagesEn}` +
