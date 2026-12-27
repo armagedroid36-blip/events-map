@@ -112,6 +112,32 @@ export const CN_DUPLICATE_SLUGS = new Map([
         'точки площадки канона 34.6722241,33.040837',
     },
   ],
+  [
+    // 1818: агрегатор переименовал страницу новогоднего вечера в Diamonds Showbar
+    // (31.12.2026 19:00): старый слаг отдаёт 308 → /event/new-year-celebration-2026-12-31.
+    'nye-at-diamonds-showbar-cabaret-countdown-in-ayia-napa-2026-12-31',
+    {
+      keep: 'https://cyprusnow.app/event/new-year-celebration-2026-12-31',
+      why:
+        'один вечер NYE в Diamonds Show Bar (31.12.2026 17:00Z = 19:00 местного, ' +
+        'venue 35.0183977,34.0447004, билет ticketbox nye-at-diamonds 31-12-2026, ' +
+        'card_summary «Scarlett Harlett from RuPaul\'s Drag Race joins the party»): ' +
+        'старая страница отдаёт 308 на каноническую',
+    },
+  ],
+  [
+    // 1818: тот же класс — вечер в The Pig & Whistle (31.12.2026): старый слаг
+    // …dj-marios-vouniotis… отдаёт 308 → /event/happy-new-year-2027-2026-12-31,
+    // card_summary канона «…from Marios Vouniotis», venue 35.0538889,34.0097222.
+    'new-year-s-eve-with-dj-marios-vouniotis-2026-12-31',
+    {
+      keep: 'https://cyprusnow.app/event/happy-new-year-2027-2026-12-31',
+      why:
+        'одна новогодняя ночь в The Pig & Whistle (район Фамагусты, 31.12.2026 19:30Z = 21:30, ' +
+        'venue 35.0538889,34.0097222, DJ Marios Vouniotis в card_summary канона): ' +
+        'старая страница отдаёт 308 на каноническую',
+    },
+  ],
 ]);
 
 // Принимает ссылку страницы или слаг, возвращает запись о дубле либо null.
