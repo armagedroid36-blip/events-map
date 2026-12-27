@@ -6545,7 +6545,9 @@ function catMonthDescription(cat, path, lang, f, monthKey) {
     ? en
       ? ` Venues: ${f.venues.join(', ')}.`
       : ` Площадки: ${f.venues.join(', ')}.`
-    : '';
+    : en
+      ? ' The venue is shown on each card.'
+      : ' Площадка указана в карточке события.';
   const lead = `${head}${en ? ' with dates, venues and prices.' : ' с датами, площадками и ценами.'}${venues}`;
   return catFitDescription(
     lead,
@@ -6554,8 +6556,28 @@ function catMonthDescription(cat, path, lang, f, monthKey) {
   );
 }
 
-/** Интро: месяц + факты ячейки (categoryIntro — тот же текст, что в SPA). */
-function catMonthIntro(cat, path, lang, f, monthKey, list, totalCount) {
+/** Даты месяца кратко: «5 января, 12 января» / «January 5, January 12» (до 5). */
+function catMonthDatesText(dates, lang) {
+  const out = (dates || []).filter(Boolean).slice(0, 5).map((d) => catDay(d, lang));
+  return out.join(', ');
+}
+
+/** Расписание месяца по неделям: «1-я — 1 событие, 2-я — 2, …» (уникализирует
+ *  страницы разных месяцев одной ячейки — difflib ≤ 0.60). */
+function catMonthWeeksText(dates, lang) {
+  const counts = [0, 0, 0, 0, 0];
+  for (const d of dates || []) {
+    const m = /^\d{4}-\d{2}-(\d{2})/.exec(String(d));
+    if (!m) continue;
+    const wk = Math.min(4, Math.floor((Number(m[1]) - 1) / 7));
+    counts[wk] += 1;
+  }
+  return counts;
+}
+
+/** Интро: месяц + факты ячейки (categoryIntro — тот же текст, что в SPA) +
+ *  расписание по неделям и даты месяца (различает месяцы одной ячейки). */
+function catMonthIntro(cat, path, lang, f, monthKey, list, totalCount, dates = []) {
   const en = lang === 'en';
   const month = monthLabel(monthKey, en ? 'en' : 'ru', en ? 'plain' : 'prep');
   const head = en ? `What is on in ${month}: ` : `Что происходит в ${month}: `;
@@ -6565,7 +6587,65 @@ function catMonthIntro(cat, path, lang, f, monthKey, list, totalCount) {
         ? ` Showing the ${list.length} nearest of ${totalCount} events this month.`
         : ` Показаны ${list.length} ближайших из ${totalCount} событий месяца.`
       : '';
-  return `${head}${categoryIntro(cat, path, lang, f)}${more}`;
+  const weeks = catMonthWeeksText(dates, lang);
+  const weeksText = en
+    ? ` By week: 1 — ${weeks[0]}, 2 — ${weeks[1]}, 3 — ${weeks[2]}, 4 — ${weeks[3]}, 5 — ${weeks[4]}.`
+    : ` По неделям месяца: 1-я — ${weeks[0]}, 2-я — ${weeks[1]}, 3-я — ${weeks[2]}, 4-я — ${weeks[3]}, 5-я — ${weeks[4]}.`;
+  const dt = catMonthDatesText(dates, lang);
+  const datesText = dt
+    ? en
+      ? ` Dates: ${dt}.`
+      : ` Даты: ${dt}.`
+    : '';
+  return `${head}${categoryIntro(cat, path, lang, f)}${weeksText}${datesText}${more}`;
+}
+
+/** FAQ месяца — свои вопросы и ответы (даты месяца, расписание по неделям),
+ *  чтобы страницы разных месяцев одной ячейки не дублировались дословно. */
+function catMonthFaq(cat, path, lang, f, monthKey, dates = []) {
+  const en = lang === 'en';
+  const name = en ? cat.name_en : cat.name_ru;
+  const where = catWhere(path, lang);
+  const month = monthLabel(monthKey, lang, en ? 'plain' : 'prep');
+  const dt = catMonthDatesText(dates, lang);
+  const first = dates.length ? catDay(dates[0], lang) : '';
+  const last = dates.length ? catDay(dates[dates.length - 1], lang) : '';
+  const weeks = catMonthWeeksText(dates, lang);
+  const freeText = en
+    ? f.freeCount > 0
+      ? `${f.freeCount} of ${f.count} events are free or donation-based.`
+      : `All ${f.count} events are ticketed; prices are shown on each card.`
+    : f.freeCount > 0
+      ? `Бесплатных или за донат: ${f.freeCount} из ${f.count}.`
+      : `Все ${f.count} событий по билетам; цена указана в карточке.`;
+  if (en) {
+    return [
+      {
+        q: `How many ${name} events are there ${where} in ${month}?`,
+        a: `${f.count} ${catEventsWord(f.count, 'en')} ${where} in ${month}${dt ? `: ${dt}` : ''}.`,
+      },
+      {
+        q: `When do the ${name} events happen in ${month}?`,
+        a: first
+          ? `The first one is on ${first}${last && last !== first ? `, the last on ${last}` : ''}. By week: 1 — ${weeks[0]}, 2 — ${weeks[1]}, 3 — ${weeks[2]}, 4 — ${weeks[3]}, 5 — ${weeks[4]}.`
+          : 'Dates are shown on each event card.',
+      },
+      { q: 'Is there a free entry?', a: freeText },
+    ];
+  }
+  return [
+    {
+      q: `Сколько событий ${name} ${where} в ${month}?`,
+      a: `${catEventsWord(f.count, 'ru')} ${where} в ${month}${dt ? `: ${dt}` : ''}.`,
+    },
+    {
+      q: `Когда проходят события ${name} в ${month}?`,
+      a: first
+        ? `Первое — ${first}${last && last !== first ? `, последнее — ${last}` : ''}. По неделям месяца: 1-я — ${weeks[0]}, 2-я — ${weeks[1]}, 3-я — ${weeks[2]}, 4-я — ${weeks[3]}, 5-я — ${weeks[4]}.`
+        : 'Даты указаны в карточках событий.',
+    },
+    { q: 'Есть ли бесплатный вход?', a: freeText },
+  ];
 }
 
 /** Крошка «Главная › Город › Категория › Месяц год» (категория — ссылка). */
@@ -6602,7 +6682,8 @@ function catMonthPageHtml({ cityPath, cat, lang, monthKey, items, total }) {
   const monthHref = `${en ? '/en' : ''}/${cityPath}/${monthKey}/`;
   const monthText = monthLabel(monthKey, en ? 'en' : 'ru', en ? 'plain' : 'prep');
   const crumbChain = catMonthCrumbChain({ path: cityPath, cat, lang, monthKey, url });
-  const faq = categoryFaq(cat, cityPath, lang, f);
+  const cmDates = [...new Set(items.map((i) => i.date).filter(Boolean))].sort();
+  const faq = catMonthFaq(cat, cityPath, lang, f, monthKey, cmDates);
   const faqHtml = faq
     .map((q) => `    <details><summary>${esc(q.q)}</summary><p>${esc(q.a)}</p></details>`)
     .join('\n');
@@ -6631,7 +6712,7 @@ function catMonthPageHtml({ cityPath, cat, lang, monthKey, items, total }) {
     '<div id="seo-catmonth-block">',
     crumbNavHtml(crumbChain, en ? 'Breadcrumbs' : 'Хлебные крошки'),
     `  <h1>${esc(catMonthH1(cat, cityPath, lang, monthKey))}</h1>`,
-    `  <p>${esc(catMonthIntro(cat, cityPath, lang, f, monthKey, list, totalCount))}</p>`,
+    `  <p>${esc(catMonthIntro(cat, cityPath, lang, f, monthKey, list, totalCount, cmDates))}</p>`,
     `  <p class="seo-updated">${en ? 'Data updated' : 'Данные обновлены'}: <time datetime="${TODAY_ISO}">${esc(
       en ? enDate(TODAY_ISO) : ruDate(TODAY_ISO),
     )}</time></p>`,

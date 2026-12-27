@@ -22,7 +22,7 @@ import { nextOccurrenceDate } from '../lib/recurrence';
 import { eventHasEn, eventPageHref } from '../lib/slug';
 import { applyCategoryMonthMeta, enDate, ruDate } from '../lib/seo';
 import {
-  categoryFaq,
+  categoryMonthFaq,
   categoryMonthDescription,
   categoryMonthH1,
   categoryMonthIntro,
@@ -65,7 +65,6 @@ export default function CityCategoryMonth({
   const lang: 'ru' | 'en' = en ? 'en' : 'ru';
   const [events, setEvents] = useState<EventItem[] | null>(null);
   const [categories, setCategories] = useState<Category[] | null>(null);
-  const w = categoryMonthWindow(monthKey);
 
   useEffect(() => {
     let alive = true;
@@ -94,7 +93,8 @@ export default function CityCategoryMonth({
   // list — ближайшие CATMONTH_LIST_LIMIT, total — полное число.
   const { items, list, total, totalEn } = useMemo(() => {
     const empty = { items: [] as CellItem[], list: [] as CellItem[], total: 0, totalEn: 0 };
-    if (!events || !w) return empty;
+    const win = categoryMonthWindow(monthKey);
+    if (!events || !win) return empty;
     const today = todayIso();
     // Строго по пути города (как buildCategoryCells в пре-рендере): агрегат
     // cyprus — города БЕЗ своей посадочной (Ая-Напа, Фамагуста, Паралимни…).
@@ -104,7 +104,7 @@ export default function CityCategoryMonth({
         if (!inCity(ev)) return false;
         if (ev.category_id !== categoryId) return false;
         const d = nextOccurrenceDate(ev, today);
-        return Boolean(d) && d >= w.start && d <= w.end;
+        return Boolean(d) && d >= win.start && d <= win.end;
       })
       .map((ev) => ({ ev, date: String(nextOccurrenceDate(ev, today) ?? '') }))
       .sort((a, b) => a.date.localeCompare(b.date) || String(a.ev.id).localeCompare(String(b.ev.id)));
@@ -116,7 +116,7 @@ export default function CityCategoryMonth({
       total: all.length,
       totalEn: enCount,
     };
-  }, [events, path, categoryId, en, w?.start, w?.end]);
+  }, [events, path, categoryId, en, monthKey]);
 
   const cat = categories?.find((c) => c.id === categoryId) ?? null;
   const paired = totalEn >= CATMONTH_MIN_EVENTS;
@@ -144,8 +144,9 @@ export default function CityCategoryMonth({
   const catName = en ? cat.name_en : cat.name_ru;
   const loc = en ? CITY_NAME_BY_PATH[path] : CITY_NAME_RU_LOCATIVE[path];
   const monthText = categoryMonthLabel(monthKey, lang, en ? 'plain' : 'prep');
-  const intro = categoryMonthIntro(cat, path, lang, f, monthKey, list.length, total);
-  const faq = categoryFaq(cat, path, lang, f);
+  const dates = [...new Set(items.map((i) => i.date).filter(Boolean))].sort();
+  const intro = categoryMonthIntro(cat, path, lang, f, monthKey, list.length, total, dates);
+  const faq = categoryMonthFaq(cat, path, lang, f, monthKey, dates);
   const truncated = total > list.length;
   const catHref = `${en ? '/en' : ''}/${path}/${categoryId}/`;
   const hubHref = `${en ? '/en' : ''}/${path}/`;

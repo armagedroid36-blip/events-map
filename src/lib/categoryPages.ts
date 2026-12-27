@@ -1130,12 +1130,31 @@ export function categoryMonthDescription(
     ? en
       ? ` Venues: ${f.venues.join(', ')}.`
       : ` Площадки: ${f.venues.join(', ')}.`
-    : '';
+    : en
+      ? ' The venue is shown on each card.'
+      : ' Площадка указана в карточке события.';
   const lead = `${head}${en ? ' with dates, venues and prices.' : ' с датами, площадками и ценами.'}${venues}`;
   return fitDescription(lead, en ? DESC_TAILS_EN : DESC_TAILS_RU, en ? DESC_FILL_EN : DESC_FILL_RU);
 }
 
-/** Интро: месяц + факты ячейки (categoryIntro) + фраза про срез 50. */
+/** Даты месяца кратко: «5 января, 12 января» / «January 5, January 12» (до 5). */
+export function categoryMonthDatesText(dates: string[], lang: 'ru' | 'en'): string {
+  return (dates || []).filter(Boolean).slice(0, 5).map((d) => day(d, lang)).join(', ');
+}
+
+/** Расписание месяца по неделям (5 корзин) — различает месяцы одной ячейки. */
+export function categoryMonthWeeks(dates: string[]): number[] {
+  const counts = [0, 0, 0, 0, 0];
+  for (const d of dates || []) {
+    const m = /^\d{4}-\d{2}-(\d{2})/.exec(String(d));
+    if (!m) continue;
+    counts[Math.min(4, Math.floor((Number(m[1]) - 1) / 7))] += 1;
+  }
+  return counts;
+}
+
+/** Интро: месяц + факты ячейки (categoryIntro) + расписание по неделям, даты
+ *  месяца и фраза про срез 50. ЗЕРКАЛО catMonthIntro в пре-рендере. */
 export function categoryMonthIntro(
   cat: Category,
   path: CityPath,
@@ -1144,6 +1163,7 @@ export function categoryMonthIntro(
   monthKey: string,
   listLength: number,
   totalCount: number,
+  dates: string[] = [],
 ): string {
   const en = lang === 'en';
   const month = categoryMonthLabel(monthKey, lang, en ? 'plain' : 'prep');
@@ -1154,5 +1174,67 @@ export function categoryMonthIntro(
         ? ` Showing the ${listLength} nearest of ${totalCount} events this month.`
         : ` Показаны ${listLength} ближайших из ${totalCount} событий месяца.`
       : '';
-  return `${head}${categoryIntro(cat, path, lang, f)}${more}`;
+  const weeks = categoryMonthWeeks(dates);
+  const weeksText = en
+    ? ` By week: 1 — ${weeks[0]}, 2 — ${weeks[1]}, 3 — ${weeks[2]}, 4 — ${weeks[3]}, 5 — ${weeks[4]}.`
+    : ` По неделям месяца: 1-я — ${weeks[0]}, 2-я — ${weeks[1]}, 3-я — ${weeks[2]}, 4-я — ${weeks[3]}, 5-я — ${weeks[4]}.`;
+  const dt = categoryMonthDatesText(dates, lang);
+  const datesText = dt ? (en ? ` Dates: ${dt}.` : ` Даты: ${dt}.`) : '';
+  return `${head}${categoryIntro(cat, path, lang, f)}${weeksText}${datesText}${more}`;
+}
+
+/** FAQ месяца — свои вопросы и ответы (даты месяца, расписание по неделям),
+ *  чтобы страницы разных месяцев одной ячейки не дублировались дословно.
+ *  ЗЕРКАЛО catMonthFaq в пре-рендере. */
+export function categoryMonthFaq(
+  cat: Category,
+  path: CityPath,
+  lang: 'ru' | 'en',
+  f: CellFacts,
+  monthKey: string,
+  dates: string[] = [],
+): { q: string; a: string }[] {
+  const en = lang === 'en';
+  const name = en ? cat.name_en : cat.name_ru;
+  const where = categoryWhere(path, lang);
+  const month = categoryMonthLabel(monthKey, lang, en ? 'plain' : 'prep');
+  const dt = categoryMonthDatesText(dates, lang);
+  const first = dates.length ? day(dates[0], lang) : '';
+  const last = dates.length ? day(dates[dates.length - 1], lang) : '';
+  const weeks = categoryMonthWeeks(dates);
+  const freeText = en
+    ? f.freeCount > 0
+      ? `${f.freeCount} of ${f.count} events are free or donation-based.`
+      : `All ${f.count} events are ticketed; prices are shown on each card.`
+    : f.freeCount > 0
+      ? `Бесплатных или за донат: ${f.freeCount} из ${f.count}.`
+      : `Все ${f.count} событий по билетам; цена указана в карточке.`;
+  if (en) {
+    return [
+      {
+        q: `How many ${name} events are there ${where} in ${month}?`,
+        a: `${f.count} ${eventsWord(f.count, 'en')} ${where} in ${month}${dt ? `: ${dt}` : ''}.`,
+      },
+      {
+        q: `When do the ${name} events happen in ${month}?`,
+        a: first
+          ? `The first one is on ${first}${last && last !== first ? `, the last on ${last}` : ''}. By week: 1 — ${weeks[0]}, 2 — ${weeks[1]}, 3 — ${weeks[2]}, 4 — ${weeks[3]}, 5 — ${weeks[4]}.`
+          : 'Dates are shown on each event card.',
+      },
+      { q: 'Is there a free entry?', a: freeText },
+    ];
+  }
+  return [
+    {
+      q: `Сколько событий ${name} ${where} в ${month}?`,
+      a: `${eventsWord(f.count, 'ru')} ${where} в ${month}${dt ? `: ${dt}` : ''}.`,
+    },
+    {
+      q: `Когда проходят события ${name} в ${month}?`,
+      a: first
+        ? `Первое — ${first}${last && last !== first ? `, последнее — ${last}` : ''}. По неделям месяца: 1-я — ${weeks[0]}, 2-я — ${weeks[1]}, 3-я — ${weeks[2]}, 4-я — ${weeks[3]}, 5-я — ${weeks[4]}.`
+        : 'Даты указаны в карточках событий.',
+    },
+    { q: 'Есть ли бесплатный вход?', a: freeText },
+  ];
 }
