@@ -1153,8 +1153,16 @@ export function categoryMonthWeeks(dates: string[]): number[] {
   return counts;
 }
 
-/** Интро: месяц + факты ячейки (categoryIntro) + расписание по неделям, даты
- *  месяца и фраза про срез 50. ЗЕРКАЛО catMonthIntro в пре-рендере. */
+/** Семя месяца ячейки — по нему выбираются варианты фраз (ЗЕРКАЛО
+ *  catMonthSeed в пре-рендере). */
+function monthSeed(path: CityPath, catId: string, monthKey: string): number {
+  let h = 0;
+  for (const ch of `${path}|${catId}|${monthKey}`) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return h;
+}
+
+/** Интро месяца: свои фразы (3 варианта по семени месяца) + факты ячейки +
+ *  расписание по неделям и даты месяца. ЗЕРКАЛО catMonthIntro пре-рендера. */
 export function categoryMonthIntro(
   cat: Category,
   path: CityPath,
@@ -1166,21 +1174,93 @@ export function categoryMonthIntro(
   dates: string[] = [],
 ): string {
   const en = lang === 'en';
+  const seed = monthSeed(path, cat.id, monthKey);
+  const v = (k: number) => cellVariant(seed, k);
+  const name = en ? cat.name_en : cat.name_ru;
+  const where = en ? `in ${CITY_NAME_EN[path]}` : CITY_WHERE_RU[path];
   const month = categoryMonthLabel(monthKey, lang, en ? 'plain' : 'prep');
-  const head = en ? `What is on in ${month}: ` : `Что происходит в ${month}: `;
-  const more =
-    totalCount > listLength
-      ? en
-        ? ` Showing the ${listLength} nearest of ${totalCount} events this month.`
-        : ` Показаны ${listLength} ближайших из ${totalCount} событий месяца.`
-      : '';
+  const n = f.count;
+  const capFirst = (x: string) => (x ? x.charAt(0).toUpperCase() + x.slice(1) : x);
+  const parts: string[] = [];
+  if (en) {
+    parts.push(
+      [
+        `${n} ${eventsWord(n, 'en')}: ${name} ${where} in ${month} — dates, venues and prices.`,
+        `What is on ${where} in ${month}: ${name}, ${n} ${eventsWord(n, 'en')} with dates and venues.`,
+        `The ${month} ${name} listing ${where}: ${n} ${eventsWord(n, 'en')} with times and places.`,
+      ][v(0)],
+    );
+  } else {
+    parts.push(
+      [
+        `${capFirst(name)} ${where} в ${month}: ${eventsWord(n, 'ru')} с датами, площадками и ценами.`,
+        `Афиша на ${month}: ${name} ${where} — ${eventsWord(n, 'ru')} с датами и местами.`,
+        `Что посмотреть ${where} в ${month}: ${name}, ${eventsWord(n, 'ru')} в афише месяца.`,
+      ][v(0)],
+    );
+  }
+  const d1 = f.nearest ? day(f.nearest, lang) : '';
+  const d2 = f.last ? day(f.last, lang) : '';
+  if (d1) {
+    const same = !d2 || d2 === d1;
+    if (en) {
+      parts.push(
+        same
+          ? [`All of them fall on ${d1}.`, `The date is ${d1}.`, `Every event is on ${d1}.`][v(1)]
+          : [
+              ` The first event is on ${d1}, the last on ${d2}.`,
+              ` The list runs from ${d1} to ${d2}.`,
+              ` Dates span ${d1} – ${d2}.`,
+            ][v(1)],
+      );
+    } else {
+      parts.push(
+        same
+          ? [`Все они приходятся на ${d1}.`, `Дата — ${d1}.`, `Все события — ${d1}.`][v(1)]
+          : [
+              ` Первое событие — ${d1}, последнее — ${d2}.`,
+              ` Список охватывает период с ${d1} по ${d2}.`,
+              ` Даты — с ${d1} по ${d2}.`,
+            ][v(1)],
+      );
+    }
+  }
+  if (f.venues.length) {
+    parts.push(
+      en
+        ? [` Venues: ${f.venues.join(', ')}.`, ` Where: ${f.venues.join(', ')}.`, ` Locations: ${f.venues.join(', ')}.`][v(2)]
+        : [` Площадки: ${f.venues.join(', ')}.`, ` Где: ${f.venues.join(', ')}.`, ` Локации: ${f.venues.join(', ')}.`][v(2)],
+    );
+  }
+  if (f.freeCount > 0) {
+    parts.push(
+      en
+        ? [` ${f.freeCount} of ${n} events are free.`, ` Free entry: ${f.freeCount}.`, ` ${f.freeCount} events need no ticket.`][v(1)]
+        : [` Бесплатных: ${f.freeCount} из ${n}.`, ` Вход свободный у ${f.freeCount}.`, ` Без билета: ${f.freeCount} событий.`][v(1)],
+    );
+  } else {
+    parts.push(
+      en
+        ? [' All events are ticketed — prices are on the cards.', ' Entry is by ticket; check the card for the price.', ' Tickets are required; the price is on each card.'][v(1)]
+        : [' Все события по билетам — цена в карточке.', ' Вход по билетам; цена указана в карточке.', ' Нужен билет, цена — в карточке события.'][v(1)],
+    );
+  }
   const weeks = categoryMonthWeeks(dates);
-  const weeksText = en
-    ? ` By week: 1 — ${weeks[0]}, 2 — ${weeks[1]}, 3 — ${weeks[2]}, 4 — ${weeks[3]}, 5 — ${weeks[4]}.`
-    : ` По неделям месяца: 1-я — ${weeks[0]}, 2-я — ${weeks[1]}, 3-я — ${weeks[2]}, 4-я — ${weeks[3]}, 5-я — ${weeks[4]}.`;
+  parts.push(
+    en
+      ? ` By week: 1 — ${weeks[0]}, 2 — ${weeks[1]}, 3 — ${weeks[2]}, 4 — ${weeks[3]}, 5 — ${weeks[4]}.`
+      : ` По неделям месяца: 1-я — ${weeks[0]}, 2-я — ${weeks[1]}, 3-я — ${weeks[2]}, 4-я — ${weeks[3]}, 5-я — ${weeks[4]}.`,
+  );
   const dt = categoryMonthDatesText(dates, lang);
-  const datesText = dt ? (en ? ` Dates: ${dt}.` : ` Даты: ${dt}.`) : '';
-  return `${head}${categoryIntro(cat, path, lang, f)}${weeksText}${datesText}${more}`;
+  if (dt) parts.push(en ? ` Dates: ${dt}.` : ` Даты: ${dt}.`);
+  if (totalCount > listLength) {
+    parts.push(
+      en
+        ? ` Showing the ${listLength} nearest of ${totalCount} events this month.`
+        : ` Показаны ${listLength} ближайших из ${totalCount} событий месяца.`,
+    );
+  }
+  return parts.join('');
 }
 
 /** FAQ месяца — свои вопросы и ответы (даты месяца, расписание по неделям),
