@@ -16,7 +16,6 @@ import {
   CITY_NAME_BY_PATH,
   CITY_NAME_RU_LOCATIVE,
   cityPath,
-  isCyprusCity,
 } from '../lib/address';
 import type { CityPath } from '../lib/address';
 import { nextOccurrenceDate } from '../lib/recurrence';
@@ -97,8 +96,9 @@ export default function CityCategoryMonth({
     const empty = { items: [] as CellItem[], list: [] as CellItem[], total: 0, totalEn: 0 };
     if (!events || !w) return empty;
     const today = todayIso();
-    const inCity = (ev: EventItem) =>
-      path === 'cyprus' ? isCyprusCity(ev.city) : cityPath(ev.city) === path;
+    // Строго по пути города (как buildCategoryCells в пре-рендере): агрегат
+    // cyprus — города БЕЗ своей посадочной (Ая-Напа, Фамагуста, Паралимни…).
+    const inCity = (ev: EventItem) => cityPath(ev.city) === path;
     const base = events
       .filter((ev) => {
         if (!inCity(ev)) return false;

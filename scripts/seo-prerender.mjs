@@ -6500,9 +6500,10 @@ function catMonthEvents(allEvents, cityPath, catId, monthKey, lang = 'ru') {
     .filter((ev) => {
       if (!ev || typeof ev.id !== 'string' || typeof ev.title !== 'string' || !ev.title) return false;
       const crumb = cityCrumb(ev.city);
-      const sameCity =
-        cityPath === 'cyprus' ? CYPRUS_PAGE_PATHS.has(crumb?.path) : crumb?.path === cityPath;
-      if (!sameCity) return false;
+      // Строго по пути крошки (как buildCategoryCells): агрегат cyprus — это
+      // города БЕЗ своей посадочной (Ая-Напа, Фамагуста, Паралимни, Дериния…),
+      // а не все кипрские города (у Никосии/Лимасола/Ларнаки/Пафоса свои страницы).
+      if (crumb?.path !== cityPath) return false;
       if (ev.category_id !== catId) return false;
       const next = nextOccurrenceDate(ev, TODAY_ISO);
       if (!next || next < w.start || next > w.end) return false;
