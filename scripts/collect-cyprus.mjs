@@ -1456,7 +1456,23 @@ function jsonLdEvents(html) {
           // родителя (его окно и есть «сеансы с первого по последний в этот день»), иначе
           // терялись вечерние показы (лог 25.12: 5 сеансов 26.12 → брался один 09:15).
           const sameDay = new Set(subDays).size === 1;
-          if (subs.length > 1 && cities.size > 1) {
+          // 27.12.2026 (0c60cc15 «Вера и идентичность», bz 3b17): у ВЫСТАВКИ-интервала
+          // родитель 13.10.2026→09.04.2027, а subEvent — служебные даты: два «до открытия»
+          // (09.10, 10.10 со временем) и ГОЛАЯ дата закрытия «2027-04-09» (без времени).
+          // Ветка «серия» брала их как показы ⇒ карточка-однодневка 09.04 без времени.
+          // Признак: у родителя интервал > 1 дня, есть голая дата (нет ЧЧ:ММ) и все
+          // timed-subEvent лежат РАНЬШЕ начала интервала ⇒ это не расписание показов, берём родителя.
+          const bareSubs = subs.filter((s) => !/\d{2}:\d{2}/.test(String(s.startDate || '')));
+          const timedSubs = subs.filter((s) => /\d{2}:\d{2}/.test(String(s.startDate || '')));
+          const parentDays = node.startDate && node.endDate
+            ? (Date.parse(node.endDate) - Date.parse(node.startDate)) / 86400000 : 0;
+          const parentDay = String(node.startDate || '').slice(0, 10);
+          const bareInterval = subs.length > 1 && bareSubs.length > 0 && parentDays > 1
+            && timedSubs.every((s) => String(s.startDate || '').slice(0, 10) < parentDay);
+          if (bareInterval) {
+            console.log(`  [bz-голые-даты] ${subs.length} subEvent (${bareSubs.length} без времени) при интервале родителя ${parentDays.toFixed(0)} дн. — берём родителя`);
+            out.push(node);
+          } else if (subs.length > 1 && cities.size > 1) {
             console.log(`  [bz-тур] страница несёт ${subs.length} ночи в ${cities.size} городах — берём первую (${earliest.startDate || '?'})`);
             out.push(earliest);
           } else if (subs.length > 1 && !allConsecutive && !sameDay) {
