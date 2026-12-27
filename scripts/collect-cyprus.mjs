@@ -1515,6 +1515,54 @@ async function bzVenueGeo(html, pageUrl = '') {
   return out;
 }
 
+// ===== Кэш «страниц вне окна» Cyprus.BZ (27.12.2026) =====
+// Страница, у которой ВСЕ даты вне окна (прошлое / дальше горизонта), в `websites`
+// не попадает и читается ЗАНОВО каждый прогон. Замер 52058066185 (27.12): 1125 таких
+// страниц съели весь 8-минутный бюджет — «просмотрено страниц 22, добавлено 2».
+// Пока lastmod страницы не изменился (и запись моложе TTL), она та же — не читаем.
+// Хранилище: app_settings.bz_stale_pages = JSON { 'cyprus.bz/event/<id>': '<lastmod>|<дата>' }.
+const BZ_STALE_KEY = 'bz_stale_pages';
+const BZ_STALE_MAX = 5000;
+const BZ_STALE_TTL_DAYS = 14;
+function bzStaleEntry(lastmod, nowMs = Date.now()) {
+  return `${lastmod || ''}|${new Date(nowMs).toISOString().slice(0, 10)}`;
+}
+/** Запись кэша «вне окна» ещё действительна (тот же lastmod, моложе TTL)? */
+function bzStaleHit(entry, lastmod, nowMs = Date.now()) {
+  if (!entry || typeof entry !== 'string') return false;
+  const [lm, dt] = entry.split('|');
+  if (!lm || lm !== (lastmod || '')) return false;
+  const t = Date.parse(dt || '');
+  if (!Number.isFinite(t)) return false;
+  return (nowMs - t) / 86400000 <= BZ_STALE_TTL_DAYS + 1; // дата без времени — сутки запаса
+}
+async function loadBzStale() {
+  if (!db) return {};
+  try {
+    const { data, error } = await db.from('app_settings').select('value').eq('key', BZ_STALE_KEY).maybeSingle();
+    if (error) throw error;
+    const raw = data?.value;
+    const obj = typeof raw === 'string' ? JSON.parse(raw || '{}') : (raw || {});
+    return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : {};
+  } catch (e) {
+    console.log(`  [bz-stale] кэш «вне окна» не прочитан: ${e.message}`);
+    return {};
+  }
+}
+async function saveBzStale(map) {
+  if (!db || DRY_RUN) return;
+  try {
+    const keys = Object.keys(map);
+    if (keys.length > BZ_STALE_MAX) for (const k of keys.slice(0, keys.length - BZ_STALE_MAX)) delete map[k];
+    const { error } = await db.from('app_settings')
+      .upsert({ key: BZ_STALE_KEY, value: JSON.stringify(map) }, { onConflict: 'key' });
+    if (error) throw error;
+    console.log(`  [bz-stale] кэш «вне окна» сохранён: записей ${Object.keys(map).length}`);
+  } catch (e) {
+    console.log(`  [bz-stale] кэш «вне окна» не сохранён: ${e.message}`);
+  }
+}
+
 async function collectCyprusBz(seen, budget, websites = new Set(), bzPages = new Set(), bzSeriesPages = new Set()) {
   let added = 0;
   const deadline = Date.now() + BUDGET.cyprusbz;
@@ -1552,6 +1600,17 @@ async function collectCyprusBz(seen, budget, websites = new Set(), bzPages = new
   const rest = items.filter((i) => i.lastmod < freshCut).map((i) => i.url);
   // Перечитываем ТОЛЬКО активные страницы-серии (lastmod свежий) — старые серии
   // с прошедшими датами остаются под page-skip и время бюджета не едят.
+  // lastmod по КАНОНИЧЕСКОЙ странице: кэш «вне окна» сравнивает lastmod, а не URL
+  // (ru- и en-версии одной страницы — одна запись).
+  const lastmodByCanon = new Map();
+  for (const i of items) {
+    const c = canonBzPage(i.url);
+    if (!c) continue;
+    if (i.lastmod > (lastmodByCanon.get(c) || '')) lastmodByCanon.set(c, i.lastmod);
+  }
+  const staleMap = await loadBzStale();
+  let staleCachedSkip = 0;
+  let staleDirty = false;
   const freshCanons = new Set(fresh.map((u) => canonBzPage(u)).filter(Boolean));
   const seriesToRead = new Set([...bzSeriesPages].filter((pg) => freshCanons.has(pg)));
   if (seriesToRead.size) console.log(`  [bz-серия-перечитка] страниц-серий в свежей секции: ${seriesToRead.size}`);
@@ -1590,6 +1649,13 @@ async function collectCyprusBz(seen, budget, websites = new Set(), bzPages = new
     if (added >= budget || Date.now() > deadline || fails >= 8) break;
     const sinceAdd = lastAddScanned < 0 ? scanned : scanned - lastAddScanned;
     if (sinceAdd >= ZERO_YIELD_STOP) { zeroYieldStop = true; break; }
+    // Кэш «вне окна»: страница уже признана протухшей, и её lastmod не изменился —
+    // не тратим на неё ни секунды бюджета (1125 таких съедали все 8 минут).
+    const canonUrl = canonBzPage(url);
+    if (canonUrl && bzStaleHit(staleMap[canonUrl], lastmodByCanon.get(canonUrl) || '')) {
+      staleCachedSkip++;
+      continue;
+    }
     if (bzPageSkip(url, websites, bzPages, seriesToRead)) {
       stats.skipped++;
       if (canonBzPage(url) && bzPages.has(canonBzPage(url))) stats.bzDup++;
@@ -1618,6 +1684,11 @@ async function collectCyprusBz(seen, budget, websites = new Set(), bzPages = new
       if (evs.length && !inWindow) {
         stalePages++;
         scanned--;
+        const lm = canonUrl ? (lastmodByCanon.get(canonUrl) || '') : '';
+        if (canonUrl && lm && !bzStaleHit(staleMap[canonUrl], lm)) {
+          staleMap[canonUrl] = bzStaleEntry(lm);
+          staleDirty = true;
+        }
         continue;
       }
     } catch (e) {
@@ -1707,8 +1778,14 @@ async function collectCyprusBz(seen, budget, websites = new Set(), bzPages = new
     + (Date.now() > deadline ? ' (бюджет времени источника исчерпан)' : '')
     + (zeroYieldStop ? ` (обрыв: ${scanned} страниц подряд без единого добавления)` : '')
     + (fails >= 8 ? ' (сервер перестал отвечать)' : '')
-    + (stalePages ? `, страниц вне окна ${stalePages}` : ''),
+    + (stalePages ? `, страниц вне окна ${stalePages}` : '')
+    + (staleCachedSkip ? `, по кэшу вне окна пропущено ${staleCachedSkip}` : ''),
   );
+  // Чистим записи страниц, которых уже нет в карте сайта, и сохраняем кэш «вне окна».
+  for (const k of Object.keys(staleMap)) {
+    if (!lastmodByCanon.has(k)) { delete staleMap[k]; staleDirty = true; }
+  }
+  if (staleDirty) await saveBzStale(staleMap);
   stats.cyprusbz = added;
   return added;
 }
@@ -1832,7 +1909,7 @@ async function main() {
   );
 }
 
-export { jsonLdEvents, canonBzPage, bzSeriesPagesFrom, bzPageSkip, cnCoverBySlug, cnPhotosFor, geoQueryParts, placeFromDescription, geocodePlaceHint, countryFieldFallback, haversineKm, isCountryCentroid, isCoarsePin, cardAddress, titleVillageCandidates, titleVillageAccept, TITLE_GEO_BUDGET, cityRu, CY_CITIES, nearestCity };
+export { jsonLdEvents, canonBzPage, bzSeriesPagesFrom, bzPageSkip, cnCoverBySlug, cnPhotosFor, geoQueryParts, placeFromDescription, geocodePlaceHint, countryFieldFallback, haversineKm, isCountryCentroid, isCoarsePin, cardAddress, titleVillageCandidates, titleVillageAccept, TITLE_GEO_BUDGET, cityRu, CY_CITIES, nearestCity, bzStaleEntry, bzStaleHit };
 
 // Модуль можно импортировать (скрипты проверки) — тогда сбор не запускается.
 const isDirectRun = /collect-cyprus\.mjs$/.test((process.argv[1] || '').replace(/\\/g, '/'));
