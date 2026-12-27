@@ -6676,10 +6676,13 @@ function catMonthIntro(cat, path, lang, f, monthKey, list, totalCount, dates = [
   return parts.join('');
 }
 
-/** FAQ месяца — свои вопросы и ответы (даты месяца, расписание по неделям),
- *  чтобы страницы разных месяцев одной ячейки не дублировались дословно. */
+/** FAQ месяца — свои вопросы и ответы; формулировки выбираются по семени
+ *  месяца (3 варианта), чтобы страницы разных месяцев одной ячейки не
+ *  совпадали дословно (difflib ≤ 0.60). ЗЕРКАЛО categoryMonthFaq (SPA). */
 function catMonthFaq(cat, path, lang, f, monthKey, dates = []) {
   const en = lang === 'en';
+  const seed = catMonthSeed(path, cat.id, monthKey);
+  const v = (k) => cellVariant(seed, k);
   const name = en ? cat.name_en : cat.name_ru;
   const where = catWhere(path, lang);
   const month = monthLabel(monthKey, lang, en ? 'plain' : 'prep');
@@ -6687,40 +6690,90 @@ function catMonthFaq(cat, path, lang, f, monthKey, dates = []) {
   const first = dates.length ? catDay(dates[0], lang) : '';
   const last = dates.length ? catDay(dates[dates.length - 1], lang) : '';
   const weeks = catMonthWeeksText(dates, lang);
-  const freeText = en
-    ? f.freeCount > 0
-      ? `${f.freeCount} of ${f.count} events are free or donation-based.`
-      : `All ${f.count} events are ticketed; prices are shown on each card.`
-    : f.freeCount > 0
-      ? `Бесплатных или за донат: ${f.freeCount} из ${f.count}.`
-      : `Все ${f.count} событий по билетам; цена указана в карточке.`;
+  const wtext = en
+    ? `By week: 1 — ${weeks[0]}, 2 — ${weeks[1]}, 3 — ${weeks[2]}, 4 — ${weeks[3]}, 5 — ${weeks[4]}.`
+    : `По неделям месяца: 1-я — ${weeks[0]}, 2-я — ${weeks[1]}, 3-я — ${weeks[2]}, 4-я — ${weeks[3]}, 5-я — ${weeks[4]}.`;
   if (en) {
+    const q1 = [
+      `How many ${name} events are there ${where} in ${month}?`,
+      `How many ${name} events ${where} are listed for ${month}?`,
+      `What does the ${month} ${name} programme ${where} include?`,
+    ][v(0)];
+    const a1 = [
+      `${f.count} ${catEventsWord(f.count, 'en')} ${where} in ${month}${dt ? `: ${dt}` : ''}.`,
+      `The ${month} list has ${f.count} ${catEventsWord(f.count, 'en')}${dt ? `, dated ${dt}` : ''}.`,
+      `${f.count} ${catEventsWord(f.count, 'en')} announced${dt ? ` for ${dt}` : ''}.`,
+    ][v(1)];
+    const q2 = [
+      `When do the ${name} events happen in ${month}?`,
+      `What dates do the ${name} events fall on in ${month}?`,
+      `Which days are taken by ${name} events in ${month}?`,
+    ][v(1)];
+    const a2 = first
+      ? [
+          `The first one is on ${first}${last && last !== first ? `, the last on ${last}` : ''}. ${wtext}`,
+          `From ${first}${last && last !== first ? ` to ${last}` : ''}. ${wtext}`,
+          `Dates run ${first}${last && last !== first ? ` – ${last}` : ''}. ${wtext}`,
+        ][v(2)]
+      : 'Dates are shown on each event card.';
+    const q3 = ['Is there a free entry?', 'How many events are free?', 'Do I need to buy a ticket?'][v(2)];
+    const a3 =
+      f.freeCount > 0
+        ? [
+            `${f.freeCount} of ${f.count} events are free or donation-based.`,
+            `Free entry: ${f.freeCount} out of ${f.count}.`,
+            `${f.freeCount} events need no ticket; the rest are ticketed.`,
+          ][v(0)]
+        : [
+            `All ${f.count} events are ticketed; prices are shown on each card.`,
+            `There are no free events in ${month}: all are ticketed.`,
+            `Tickets are needed for all ${f.count} events; the price is on each card.`,
+          ][v(0)];
     return [
-      {
-        q: `How many ${name} events are there ${where} in ${month}?`,
-        a: `${f.count} ${catEventsWord(f.count, 'en')} ${where} in ${month}${dt ? `: ${dt}` : ''}.`,
-      },
-      {
-        q: `When do the ${name} events happen in ${month}?`,
-        a: first
-          ? `The first one is on ${first}${last && last !== first ? `, the last on ${last}` : ''}. By week: 1 — ${weeks[0]}, 2 — ${weeks[1]}, 3 — ${weeks[2]}, 4 — ${weeks[3]}, 5 — ${weeks[4]}.`
-          : 'Dates are shown on each event card.',
-      },
-      { q: 'Is there a free entry?', a: freeText },
+      { q: q1, a: a1 },
+      { q: q2, a: a2 },
+      { q: q3, a: a3 },
     ];
   }
+  const q1 = [
+    `Сколько событий ${name} ${where} в ${month}?`,
+    `Сколько всего ${name} ${where} в ${month}?`,
+    `Какая программа ${name} ${where} на ${month}?`,
+  ][v(0)];
+  const a1 = [
+    `${catEventsWord(f.count, 'ru')} ${where} в ${month}${dt ? `: ${dt}` : ''}.`,
+    `В ${month} ${where} — ${catEventsWord(f.count, 'ru')}${dt ? `, даты: ${dt}` : ''}.`,
+    `Анонсировано ${catEventsWord(f.count, 'ru')}${dt ? ` на ${dt}` : ''}.`,
+  ][v(1)];
+  const q2 = [
+    `Когда проходят события ${name} в ${month}?`,
+    `Какие даты у ${name} в ${month}?`,
+    `На какие числа приходятся события ${name} в ${month}?`,
+  ][v(1)];
+  const a2 = first
+    ? [
+        `Первое — ${first}${last && last !== first ? `, последнее — ${last}` : ''}. ${wtext}`,
+        `С ${first}${last && last !== first ? ` по ${last}` : ''}. ${wtext}`,
+        `Даты: ${first}${last && last !== first ? ` – ${last}` : ''}. ${wtext}`,
+      ][v(2)]
+    : 'Даты указаны в карточках событий.';
+  const q3 = ['Есть ли бесплатный вход?', 'Сколько бесплатных событий?', 'Нужно ли покупать билет?'][v(2)];
+  const a3 =
+    f.freeCount > 0
+      ? [
+          `Бесплатных или за донат: ${f.freeCount} из ${f.count}.`,
+          `Вход свободный у ${f.freeCount} из ${f.count}.`,
+          `Без билета: ${f.freeCount}; остальные — по билетам.`,
+        ][v(0)]
+      : [
+          `Все ${f.count} событий по билетам; цена указана в карточке.`,
+          `Бесплатных в ${month} нет — все события по билетам.`,
+          `На все ${f.count} событий нужен билет; цена — в карточке.`,
+        ][v(0)];
   return [
-    {
-      q: `Сколько событий ${name} ${where} в ${month}?`,
-      a: `${catEventsWord(f.count, 'ru')} ${where} в ${month}${dt ? `: ${dt}` : ''}.`,
-    },
-    {
-      q: `Когда проходят события ${name} в ${month}?`,
-      a: first
-        ? `Первое — ${first}${last && last !== first ? `, последнее — ${last}` : ''}. По неделям месяца: 1-я — ${weeks[0]}, 2-я — ${weeks[1]}, 3-я — ${weeks[2]}, 4-я — ${weeks[3]}, 5-я — ${weeks[4]}.`
-        : 'Даты указаны в карточках событий.',
-    },
-    { q: 'Есть ли бесплатный вход?', a: freeText },
+    { q: q1, a: a1 },
+    { q: q2, a: a2 },
+    { q: q3, a: a3 },
   ];
 }
 
