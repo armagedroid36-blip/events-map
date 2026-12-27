@@ -1217,6 +1217,23 @@ const CN_SHELF_RU = {
   'culture/theatre': 'Спектакль',
   'dance/shows': 'Танцевальный спектакль',
 };
+// Координаты площадки записи Cyprus Now. Верхнеуровневые `venue_lat`/`venue_lng` в ленте
+// пусты у всех записей (27.12.2026), реальные числа лежат в `venue.lat`/`venue.lng`.
+// Верхний уровень оставлен первым: если агрегатор его заполнит, он приоритетнее.
+export function cnVenueCoords(ev) {
+  const v = ev && typeof ev.venue === 'object' && ev.venue ? ev.venue : {};
+  const pick = (...vals) => {
+    for (const x of vals) {
+      const n = parseFloat(x);
+      if (Number.isFinite(n) && Math.abs(n) > 1) return n;
+    }
+    return NaN;
+  };
+  const lat = pick(ev?.venue_lat, v.lat);
+  const lng = pick(ev?.venue_lng, v.lng);
+  return { lat, lng };
+}
+
 export function cnFactsDescription(ev) {
   if (!ev) return '';
   const shelves = Array.isArray(ev.taxonomy_shelves) ? ev.taxonomy_shelves.map(String) : [];
@@ -1289,8 +1306,12 @@ async function collectCyprusNow(seen, budget, websites = new Set(), venueCities 
         stats.skipped++;
         continue;
       }
-      const lat = parseFloat(ev.venue_lat);
-      const lng = parseFloat(ev.venue_lng);
+      // Координаты площадки у Cyprus Now лежат в ОБЪЕКТЕ `venue` (venue.lat/venue.lng), а
+      // верхнеуровневые `venue_lat`/`venue_lng` пусты у ВСЕХ записей ленты (замер 27.12.2026:
+      // срез nicosia 200 записей — venue_lat заполнен у 0, venue.lat у 199). Сборщик читал
+      // только верхний уровень ⇒ координаты терялись, карточка шла на геокодер адреса, а
+      // при его пустом ответе — на центроид города (так `1bc4a61e` встала на центроид Никосии).
+      const { lat, lng } = cnVenueCoords(ev);
       const priceNum = parseFloat(ev.price ?? ev.ticket_price);
       // У части событий источник не даёт площадку вообще (venue_name/venue_lat = null) —
       // такие карточки раньше уходили в ленту с пустым адресом. Пишем честный адрес
@@ -1360,8 +1381,8 @@ async function collectCyprusNow(seen, budget, websites = new Set(), venueCities 
         cityEn: ev.city || citySlug,
         venue: venueName,
         address: cardAddress([ev.venue_address || ev.address || venueName], `${cityOut}, Кипр`),
-        lat: Number.isFinite(lat) && Math.abs(lat) > 1 ? lat : null,
-        lng: Number.isFinite(lng) && Math.abs(lng) > 1 ? lng : null,
+        lat: Number.isFinite(lat) ? lat : null,
+        lng: Number.isFinite(lng) ? lng : null,
         website: pageUrl,
         photos: await cnPhotosFor(ev, pageUrl),
         price: Number.isFinite(priceNum) ? priceNum : null,
