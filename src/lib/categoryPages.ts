@@ -1040,3 +1040,119 @@ export function categoriesBlockTitle(path: CityPath, lang: 'ru' | 'en'): string 
     ? `Categories in ${CITY_NAME_EN[path]}`
     : `Категории ${CITY_WHERE_RU[path]}`;
 }
+
+// --- «Город × категория × месяц» (батч 1) — ЗЕРКАЛО пре-рендера ----------
+// Тексты обязаны совпадать со статикой (scripts/seo-prerender.mjs:
+// catMonthH1 / catMonthTitle / catMonthDescription / catMonthIntro).
+const CATMONTH_MONTHS_EN_LOWER = [
+  'january', 'february', 'march', 'april', 'may', 'june',
+  'july', 'august', 'september', 'october', 'november', 'december',
+];
+const CATMONTH_RU_NOM = [
+  'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
+  'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь',
+];
+const CATMONTH_RU_PREP = [
+  'январе', 'феврале', 'марте', 'апреле', 'мае', 'июне',
+  'июле', 'августе', 'сентябре', 'октябре', 'ноябре', 'декабре',
+];
+
+/** Границы месяца по ключу 'january-2027' → { start, end } | null */
+export function categoryMonthWindow(monthKey: string): { start: string; end: string } | null {
+  const m = /^([a-z]+)-(\d{4})$/.exec(String(monthKey));
+  if (!m) return null;
+  const idx0 = CATMONTH_MONTHS_EN_LOWER.indexOf(m[1]);
+  if (idx0 < 0) return null;
+  const year = Number(m[2]);
+  const lastDay = new Date(Date.UTC(year, idx0 + 1, 0)).getUTCDate();
+  return {
+    start: `${year}-${String(idx0 + 1).padStart(2, '0')}-01`,
+    end: `${year}-${String(idx0 + 1).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`,
+  };
+}
+
+/** «январе 2027» / «Январь 2027» / «January 2027» */
+export function categoryMonthLabel(
+  monthKey: string,
+  lang: 'ru' | 'en',
+  mode: 'plain' | 'prep' | 'cap' = 'plain',
+): string {
+  const m = /^([a-z]+)-(\d{4})$/.exec(String(monthKey));
+  if (!m) return monthKey;
+  const idx0 = CATMONTH_MONTHS_EN_LOWER.indexOf(m[1]);
+  if (idx0 < 0) return monthKey;
+  if (lang === 'en') return `${m[1].charAt(0).toUpperCase()}${m[1].slice(1)} ${m[2]}`;
+  if (mode === 'prep') return `${CATMONTH_RU_PREP[idx0]} ${m[2]}`;
+  if (mode === 'cap') return `${CATMONTH_RU_NOM[idx0]} ${m[2]}`;
+  return `${CATMONTH_RU_NOM[idx0].toLowerCase()} ${m[2]}`;
+}
+
+/** h1: «Вечеринки на Бали в январе 2027» / «Parties in Bali in January 2027» */
+export function categoryMonthH1(
+  cat: Category,
+  path: CityPath,
+  lang: 'ru' | 'en',
+  monthKey: string,
+): string {
+  return lang === 'en'
+    ? `${cat.name_en} in ${CITY_NAME_EN[path]} in ${categoryMonthLabel(monthKey, 'en')}`
+    : `${cat.name_ru} ${CITY_WHERE_RU[path]} в ${categoryMonthLabel(monthKey, 'ru', 'prep')}`;
+}
+
+/** title: полный суффикс; если > 70 знаков — короткий («: афиша | MyPins»). */
+export function categoryMonthTitle(
+  cat: Category,
+  path: CityPath,
+  lang: 'ru' | 'en',
+  monthKey: string,
+): string {
+  const h1 = categoryMonthH1(cat, path, lang, monthKey);
+  if (lang === 'en') return `${h1}: what's on | MyPins`;
+  const full = `${h1}: афиша и куда сходить | MyPins`;
+  if (escLen(full) <= 70) return full;
+  return `${h1}: афиша | MyPins`;
+}
+
+/** description 140–160: факты ячейки за месяц (число, площадки) + добивка. */
+export function categoryMonthDescription(
+  cat: Category,
+  path: CityPath,
+  lang: 'ru' | 'en',
+  f: CellFacts,
+  monthKey: string,
+): string {
+  const en = lang === 'en';
+  const month = categoryMonthLabel(monthKey, lang, en ? 'plain' : 'prep');
+  const head = en
+    ? `${cat.name_en} in ${CITY_NAME_EN[path]} in ${month}: ${eventsWord(f.count, 'en')}`
+    : `${cat.name_ru} ${CITY_WHERE_RU[path]} в ${month}: ${eventsWord(f.count, 'ru')}`;
+  const venues = f.venues.length
+    ? en
+      ? ` Venues: ${f.venues.join(', ')}.`
+      : ` Площадки: ${f.venues.join(', ')}.`
+    : '';
+  const lead = `${head}${en ? ' with dates, venues and prices.' : ' с датами, площадками и ценами.'}${venues}`;
+  return fitDescription(lead, en ? DESC_TAILS_EN : DESC_TAILS_RU, en ? DESC_FILL_EN : DESC_FILL_RU);
+}
+
+/** Интро: месяц + факты ячейки (categoryIntro) + фраза про срез 50. */
+export function categoryMonthIntro(
+  cat: Category,
+  path: CityPath,
+  lang: 'ru' | 'en',
+  f: CellFacts,
+  monthKey: string,
+  listLength: number,
+  totalCount: number,
+): string {
+  const en = lang === 'en';
+  const month = categoryMonthLabel(monthKey, lang, en ? 'plain' : 'prep');
+  const head = en ? `What is on in ${month}: ` : `Что происходит в ${month}: `;
+  const more =
+    totalCount > listLength
+      ? en
+        ? ` Showing the ${listLength} nearest of ${totalCount} events this month.`
+        : ` Показаны ${listLength} ближайших из ${totalCount} событий месяца.`
+      : '';
+  return `${head}${categoryIntro(cat, path, lang, f)}${more}`;
+}

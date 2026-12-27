@@ -1,0 +1,238 @@
+// Страница «город × категория × месяц» (батч 1: январь/февраль 2027).
+//
+// Статику пишет scripts/seo-prerender.mjs (#seo-catmonth-block): крошка
+// «Главная › Город › Категория › Месяц», h1 «Вечеринки на Бали в январе 2027»,
+// интро из фактов ячейки за месяц, список событий месяца (до 50) с честным
+// «Показаны 50 ближайших из N» и «Остальные K из N — на карте города», FAQ.
+// Здесь — тот же экран для SPA, чтобы после гидратации не было расхождений.
+// Набор — загруженные активные события города; фильтр по категории и окну
+// месяца (monthWindow); гейт ≥3 события ячейки (иначе прежняя 404-заглушка).
+import { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import Header from '../components/Header';
+import NotFound from '../components/NotFound';
+import { getApi } from '../lib/api';
+import {
+  CITY_NAME_BY_PATH,
+  CITY_NAME_RU_LOCATIVE,
+  cityPath,
+  isCyprusCity,
+} from '../lib/address';
+import type { CityPath } from '../lib/address';
+import { nextOccurrenceDate } from '../lib/recurrence';
+import { eventHasEn, eventPageHref } from '../lib/slug';
+import { applyCategoryMonthMeta, enDate, ruDate } from '../lib/seo';
+import {
+  categoryFaq,
+  categoryMonthDescription,
+  categoryMonthH1,
+  categoryMonthIntro,
+  categoryMonthLabel,
+  categoryMonthTitle,
+  categoryMonthWindow,
+  cellFacts,
+} from '../lib/categoryPages';
+import type { CellItem } from '../lib/categoryPages';
+import type { Category, EventItem } from '../lib/types';
+
+const CATMONTH_MIN_EVENTS = 3;
+const CATMONTH_LIST_LIMIT = 50;
+
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function priceText(ev: EventItem, en: boolean): string {
+  const price = ev.price != null ? Number(ev.price) : null;
+  if (price != null && price > 0) {
+    return `${price} ${(ev.currency || 'usd').toUpperCase()}`;
+  }
+  if (ev.donation) return en ? 'Donation' : 'Донат';
+  if (price === 0) return en ? 'Free' : 'Бесплатно';
+  return '';
+}
+
+export default function CityCategoryMonth({
+  path,
+  categoryId,
+  monthKey,
+}: {
+  path: CityPath;
+  categoryId: string;
+  monthKey: string;
+}) {
+  const { i18n } = useTranslation();
+  const en = i18n.language.startsWith('en');
+  const lang: 'ru' | 'en' = en ? 'en' : 'ru';
+  const [events, setEvents] = useState<EventItem[] | null>(null);
+  const [categories, setCategories] = useState<Category[] | null>(null);
+  const w = categoryMonthWindow(monthKey);
+
+  useEffect(() => {
+    let alive = true;
+    getApi()
+      .listEvents(path)
+      .then((list) => {
+        if (alive) setEvents(list);
+      })
+      .catch(() => {
+        if (alive) setEvents([]);
+      });
+    getApi()
+      .getCategories()
+      .then((list) => {
+        if (alive) setCategories(list);
+      })
+      .catch(() => {
+        if (alive) setCategories([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [path]);
+
+  // items — ВСЕ события ячейки (город × категория) в окне месяца, sorted;
+  // list — ближайшие CATMONTH_LIST_LIMIT, total — полное число.
+  const { items, list, total, totalEn } = useMemo(() => {
+    const empty = { items: [] as CellItem[], list: [] as CellItem[], total: 0, totalEn: 0 };
+    if (!events || !w) return empty;
+    const today = todayIso();
+    const inCity = (ev: EventItem) =>
+      path === 'cyprus' ? isCyprusCity(ev.city) : cityPath(ev.city) === path;
+    const base = events
+      .filter((ev) => {
+        if (!inCity(ev)) return false;
+        if (ev.category_id !== categoryId) return false;
+        const d = nextOccurrenceDate(ev, today);
+        return Boolean(d) && d >= w.start && d <= w.end;
+      })
+      .map((ev) => ({ ev, date: String(nextOccurrenceDate(ev, today) ?? '') }))
+      .sort((a, b) => a.date.localeCompare(b.date) || String(a.ev.id).localeCompare(String(b.ev.id)));
+    const enCount = base.filter(({ ev }) => eventHasEn(ev)).length;
+    const all = en ? base.filter(({ ev }) => eventHasEn(ev)) : base;
+    return {
+      items: all,
+      list: all.slice(0, CATMONTH_LIST_LIMIT),
+      total: all.length,
+      totalEn: enCount,
+    };
+  }, [events, path, categoryId, en, w?.start, w?.end]);
+
+  const cat = categories?.find((c) => c.id === categoryId) ?? null;
+  const paired = totalEn >= CATMONTH_MIN_EVENTS;
+
+  useEffect(() => {
+    if (!cat || !categories) return;
+    if (total < CATMONTH_MIN_EVENTS) return;
+    const f = cellFacts(items, lang);
+    const title = categoryMonthTitle(cat, path, lang, monthKey);
+    const description = categoryMonthDescription(cat, path, lang, f, monthKey);
+    applyCategoryMonthMeta(path, categoryId, monthKey, lang, title, description, paired);
+  }, [cat, categories, items, total, lang, path, categoryId, monthKey, paired]);
+
+  if (!events || !categories) {
+    return (
+      <div className="flex min-h-screen flex-col bg-white">
+        <Header />
+        <main className="mx-auto w-full max-w-2xl flex-1 p-4" />
+      </div>
+    );
+  }
+  if (!cat || total < CATMONTH_MIN_EVENTS) return <NotFound />;
+
+  const f = cellFacts(items, lang);
+  const catName = en ? cat.name_en : cat.name_ru;
+  const loc = en ? CITY_NAME_BY_PATH[path] : CITY_NAME_RU_LOCATIVE[path];
+  const monthText = categoryMonthLabel(monthKey, lang, en ? 'plain' : 'prep');
+  const intro = categoryMonthIntro(cat, path, lang, f, monthKey, list.length, total);
+  const faq = categoryFaq(cat, path, lang, f);
+  const truncated = total > list.length;
+  const catHref = `${en ? '/en' : ''}/${path}/${categoryId}/`;
+  const hubHref = `${en ? '/en' : ''}/${path}/`;
+  const monthHref = `${en ? '/en' : ''}/${path}/${monthKey}/`;
+
+  return (
+    <div className="flex min-h-screen flex-col bg-white">
+      <Header />
+      <main className="mx-auto w-full max-w-2xl flex-1 p-4">
+        <nav aria-label={en ? 'Breadcrumbs' : 'Хлебные крошки'} className="text-sm text-gray-500">
+          <p>
+            <a href={en ? '/en/' : '/'} className="underline">
+              {en ? 'Home' : 'Главная'}
+            </a>
+            {' › '}
+            <a href={hubHref} className="underline">
+              {loc}
+            </a>
+            {' › '}
+            <a href={catHref} className="underline">
+              {catName}
+            </a>
+            {' › '}
+            <span>{categoryMonthLabel(monthKey, lang, en ? 'plain' : 'cap')}</span>
+          </p>
+        </nav>
+        <h1 className="mt-4 text-2xl font-semibold text-gray-900">
+          {categoryMonthH1(cat, path, lang, monthKey)}
+        </h1>
+        <p className="mt-3 text-sm leading-relaxed text-gray-700">{intro}</p>
+        <h2 className="mt-5 text-base font-semibold text-gray-900">
+          {en ? `Events: ${catName}, ${monthText}` : `События: ${catName}, ${monthText}`}
+        </h2>
+        <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-gray-700">
+          {list.map(({ ev, date }) => {
+            const href = eventPageHref(ev, lang) || '#';
+            const name =
+              en
+                ? ev.title_en || ev.title || ev.title_ru || ''
+                : ev.title_ru || ev.title || ev.title_en || '';
+            const price = priceText(ev, en);
+            return (
+              <li key={ev.id}>
+                <time dateTime={date}>{en ? enDate(date) : ruDate(date)}</time>
+                {' — '}
+                <a href={href} className="underline">
+                  {name}
+                </a>
+                {price ? ` — ${price}` : ''}
+              </li>
+            );
+          })}
+        </ul>
+        {truncated && (
+          <p className="seo-catmonth-more mt-3 text-sm text-gray-700">
+            {en
+              ? `The remaining ${total - list.length} of ${total} events are on the city map: `
+              : `Остальные ${total - list.length} из ${total} событий — на карте города: `}
+            <a href={hubHref} className="underline">
+              {en ? `all events in ${loc}` : `все события ${loc}`}
+            </a>
+          </p>
+        )}
+        <p className="seo-catmonth-links mt-5 text-sm">
+          <a href={catHref} className="underline">
+            {en ? `All ${catName} events in ${loc}` : `${catName} ${loc}: афиша категории`}
+          </a>
+          {' · '}
+          <a href={monthHref} className="underline">
+            {en
+              ? `What is on in ${loc} in ${categoryMonthLabel(monthKey, 'en')}`
+              : `События ${loc} в ${monthText}`}
+          </a>
+          {' · '}
+          <a href={hubHref} className="underline">
+            {en ? `All events in ${loc}` : `Все события ${loc}`}
+          </a>
+        </p>
+        <section className="seo-catmonth-faq mt-6 space-y-2 text-sm text-gray-700">
+          {faq.map((q) => (
+            <details key={q.q} className="rounded border border-gray-200 p-3">
+              <summary className="cursor-pointer font-medium">{q.q}</summary>
+              <p className="mt-2">{q.a}</p>
+            </details>
+          ))}
+        </section>
+      </main>
+    </div>
+  );
+}

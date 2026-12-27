@@ -32,6 +32,7 @@ const Home = lazy(() => import('./pages/Home'));
 const CityWeek = lazy(() => import('./pages/CityWeek'));
 const CityToday = lazy(() => import('./pages/CityToday'));
 const CityMonth = lazy(() => import('./pages/CityMonth'));
+const CityCategoryMonth = lazy(() => import('./pages/CityCategoryMonth'));
 const Admin = lazy(() => import('./pages/Admin'));
 const MyEvents = lazy(() => import('./pages/MyEvents'));
 const HistoryPage = lazy(() => import('./pages/History'));
@@ -95,6 +96,19 @@ function monthRoute(pub: string): { path: CityPath; monthKey: string } | null {
   if (!label) return null;
   const path = cityPath(label);
   return path ? { path, monthKey: m[2] } : null;
+}
+
+/** /<city>/<cat>/<month>-<year> — «город × категория × месяц» (батч 1).
+ *  Разбирается ДО monthRoute: три сегмента, месяц — как у месячных страниц. */
+function catMonthRoute(pub: string): { path: CityPath; categoryId: string; monthKey: string } | null {
+  const m = /^\/([a-z0-9-]+)\/([a-z0-9-]+)\/([a-z]+-\d{4})$/.exec(pub);
+  if (!m) return null;
+  if (m[2] === 'this-week' || m[2] === 'today') return null;
+  const label = CITY_ROUTES.get(`/${m[1]}`);
+  if (!label) return null;
+  const path = cityPath(label);
+  if (!path) return null;
+  return { path, categoryId: m[2], monthKey: m[3] };
 }
 
 function weekRoute(pub: string): { path: CityPath; city: string } | null {
@@ -316,8 +330,16 @@ export default function App() {
           const wk = weekRoute(pub);
           const td = todayRoute(pub);
           const mo = monthRoute(pub);
+          const ctm = catMonthRoute(pub);
           page = cityLabel ? (
             <Home key={`${en ? 'en:' : ''}city:${cityLabel}`} city={cityLabel} />
+          ) : ctm ? (
+            <CityCategoryMonth
+              key={`${en ? 'en:' : ''}catmonth:${ctm.path}:${ctm.categoryId}:${ctm.monthKey}`}
+              path={ctm.path}
+              categoryId={ctm.categoryId}
+              monthKey={ctm.monthKey}
+            />
           ) : wk ? (
             <CityWeek key={`${en ? 'en:' : ''}week:${wk.path}`} path={wk.path} />
           ) : td ? (

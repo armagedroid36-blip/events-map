@@ -1616,3 +1616,45 @@ export function applyAboutMeta(content: AboutContent): void {
     hreflang: hreflangPairsFor(`${SITE_URL}/about/`, `${SITE_URL}/en/about/`),
   });
 }
+
+// --- «Город × категория × месяц» (батч 1) — мета для SPA ------------------
+/**
+ * Мета страницы «город × категория × месяц» — ЗЕРКАЛО статики
+ * (catMonthTitle/catMonthDescription в scripts/seo-prerender.mjs): сам title и
+ * description приходят готовыми из categoryPages (одинаковые со статикой),
+ * здесь — canonical self, hreflang (3 аннотации у пары, 2 у RU-only),
+ * og:title == title и снятие noindex.
+ */
+export function applyCategoryMonthMeta(
+  path: CityPath,
+  categoryId: string,
+  monthKey: string,
+  lang: 'ru' | 'en',
+  title: string,
+  description: string,
+  paired: boolean,
+): void {
+  const en = lang === 'en';
+  const ruUrl = `${SITE_URL}/${path}/${categoryId}/${monthKey}/`;
+  const enUrl = `${SITE_URL}/en/${path}/${categoryId}/${monthKey}/`;
+  const canonical = en ? enUrl : ruUrl;
+  apply({
+    title,
+    description,
+    lang,
+    canonical,
+    og: {
+      'og:title': title,
+      'og:description': description,
+      'og:url': canonical,
+      'og:image': `${SITE_URL}/logo.png`,
+    },
+    hreflang: paired
+      ? hreflangPairsFor(ruUrl, enUrl)
+      : [
+          { hreflang: 'ru', href: ruUrl },
+          { hreflang: 'x-default', href: ruUrl },
+        ],
+    robots: null,
+  });
+}

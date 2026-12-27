@@ -4651,11 +4651,35 @@ function cityCategoriesHtml(path, lang, cells) {
       return `<a href="${esc(`${en ? '/en' : ''}/${path}/${c.cat.id}/`)}">${esc(label)}</a>`;
     })
     .join(' · ');
+  // «Категории по месяцам»: ссылки на посадочные «город × категория × месяц»
+  // (батч 1) — только опубликованные и только своего языка. Даёт новым
+  // страницам третью входящую ссылку (месячная, категорийная, хаб).
+  const cmLinks = [];
+  for (const [cmKey, cmFlags] of CATMONTH_READY) {
+    const [cmCity, cmCatId, cmMonth] = cmKey.split('|');
+    if (cmCity !== path) continue;
+    if (en ? !cmFlags.en : !cmFlags.ru) continue;
+    const cmCell = cells.get(cellKey(path, cmCatId));
+    if (!cmCell || (en && !cellHasEnPage(cmCell))) continue;
+    const label = `${typeof cmCell.cat.emoji === 'string' ? cmCell.cat.emoji : ''} ${
+      en ? cmCell.cat.name_en : cmCell.cat.name_ru
+    } — ${monthLabel(cmMonth, lang, 'plain')}`.trim();
+    cmLinks.push({
+      href: `${en ? '/en' : ''}/${path}/${cmCatId}/${cmMonth}/`,
+      label,
+    });
+  }
+  const cmTitle = en ? 'Categories by month' : 'Категории по месяцам';
+  const cmHtml = cmLinks.length
+    ? `  <section class="seo-category-links">\n  <h2>${esc(cmTitle)}</h2>\n  <p>${cmLinks
+        .map((l) => `<a href="${esc(l.href)}">${esc(l.label)}</a>`)
+        .join(' · ')}</p>\n  </section>`
+    : '';
   return {
     text: `${title}:`,
     // <section class="seo-category-links"> — якорь для content-visibility на
     // интро-экране (мелкий блок, но правило общее с .seo-more).
-    html: `  <section class="seo-category-links">\n  <h2>${esc(title)}</h2>\n  <p>${links}</p>\n  </section>`,
+    html: `  <section class="seo-category-links">\n  <h2>${esc(title)}</h2>\n  <p>${links}</p>\n  </section>${cmHtml ? `\n${cmHtml}` : ''}`,
   };
 }
 
@@ -6302,6 +6326,33 @@ function categorySeoHtml(cell, lang, cells) {
     }
     lines.push('  </ul>');
   }
+  // «По месяцам»: посадочные «город × категория × месяц» этой ячейки (батч 1).
+  // Только опубликованные (CATMONTH_READY) и только своего языка — 404-ссылок нет.
+  {
+    const cmMonths = [];
+    for (const [cmKey, cmFlags] of CATMONTH_READY) {
+      const [cmCity, cmCatId, cmMonth] = cmKey.split('|');
+      if (cmCity !== path || cmCatId !== cat.id) continue;
+      if (en ? !cmFlags.en : !cmFlags.ru) continue;
+      cmMonths.push(cmMonth);
+    }
+    cmMonths.sort((a, b) =>
+      String(monthWindow(a)?.start || '').localeCompare(String(monthWindow(b)?.start || '')),
+    );
+    if (cmMonths.length) {
+      lines.push(
+        `  <h2>${esc(en ? 'By month' : 'По месяцам')}</h2>`,
+        `  <p>${cmMonths
+          .map(
+            (mk) =>
+              `<a href="${esc(`${en ? '/en' : ''}/${path}/${cat.id}/${mk}/`)}">${esc(
+                monthLabel(mk, lang, en ? 'plain' : 'plain'),
+              )}</a>`,
+          )
+          .join(' · ')}</p>`,
+      );
+    }
+  }
   lines.push(`  <h2>${en ? 'FAQ' : 'Частые вопросы'}</h2>`, faq);
   lines.push(`  <script>${introOpenBoot('seo-category-block')}</script>`, '</div>', '');
   return lines.join('\n');
@@ -6419,7 +6470,253 @@ function categoryJsonLd(cell, lang) {
   };
 }
 
+// --- «Город × категория × месяц» (батч 1: январь/февраль 2027) ------------
+// URL: /<city>/<cat>/<monthKey>/ и /en/<city>/<cat>/<monthKey>/.
+// Гейт: >= CATMONTH_MIN_EVENTS (3) активных событий ячейки (город × категория)
+// с ближайшим вхождением в окне месяца (monthWindow). EN-версия — только если
+// >= 3 EN-событий (как cellHasEnPage у категорийных). Ячейка < 3 → 404.
+// Батч — месяцы горизонта месячных БЕЗ текущего: текущий идёт и батч под него
+// не успевает (декабрь 2026 в батч 1 не входит).
+const CATMONTH_MIN_EVENTS = MIN_CATEGORY_EVENTS;
+const CATMONTH_LIST_LIMIT = 50;
+/** Публикация батча: key `${path}|${catId}|${monthKey}` → { ru, en } */
+const CATMONTH_READY = new Map();
+
+function catMonthKeyOf(path, catId, monthKey) {
+  return `${path}|${catId}|${monthKey}`;
+}
+
+/** Месяцы батча: горизонт месячных без текущего. */
+function catMonthKeys() {
+  return monthHorizonKeys().slice(1);
+}
+
+/** События ячейки (город × категория) в окне месяца; EN — только с EN-версией. */
+function catMonthEvents(allEvents, cityPath, catId, monthKey, lang = 'ru') {
+  const w = monthWindow(monthKey);
+  if (!w) return [];
+  const en = lang === 'en';
+  return (allEvents || [])
+    .filter((ev) => {
+      if (!ev || typeof ev.id !== 'string' || typeof ev.title !== 'string' || !ev.title) return false;
+      const crumb = cityCrumb(ev.city);
+      const sameCity =
+        cityPath === 'cyprus' ? CYPRUS_PAGE_PATHS.has(crumb?.path) : crumb?.path === cityPath;
+      if (!sameCity) return false;
+      if (ev.category_id !== catId) return false;
+      const next = nextOccurrenceDate(ev, TODAY_ISO);
+      if (!next || next < w.start || next > w.end) return false;
+      if (en && !eventHasEn(ev)) return false;
+      return true;
+    })
+    .sort((a, b) => {
+      const da = String(nextOccurrenceDate(a, TODAY_ISO) ?? '');
+      const db = String(nextOccurrenceDate(b, TODAY_ISO) ?? '');
+      return da.localeCompare(db) || String(a.id).localeCompare(String(b.id));
+    })
+    .map((ev) => ({ ev, date: String(nextOccurrenceDate(ev, TODAY_ISO) ?? '') }));
+}
+
+/** h1: «Вечеринки на Бали в январе 2027» / «Parties in Bali in January 2027» */
+function catMonthH1(cat, path, lang, monthKey) {
+  return lang === 'en'
+    ? `${cat.name_en} in ${CAT_CITY_NAME_EN[path]} in ${monthLabel(monthKey, 'en')}`
+    : `${cat.name_ru} ${CAT_CITY_WHERE_RU[path]} в ${monthLabel(monthKey, 'ru', 'prep')}`;
+}
+
+/** title: полный суффикс; если > 70 знаков — короткий («: афиша | MyPins»). */
+function catMonthTitle(cat, path, lang, monthKey) {
+  const h1 = catMonthH1(cat, path, lang, monthKey);
+  if (lang === 'en') return `${h1}: what's on | MyPins`;
+  const full = `${h1}: афиша и куда сходить | MyPins`;
+  if (catEscLen(full) <= 70) return full;
+  return `${h1}: афиша | MyPins`;
+}
+
+/** description 140–160: факты ячейки за месяц (число, площадки) + добивка. */
+function catMonthDescription(cat, path, lang, f, monthKey) {
+  const en = lang === 'en';
+  const month = monthLabel(monthKey, en ? 'en' : 'ru', en ? 'plain' : 'prep');
+  const head = en
+    ? `${cat.name_en} in ${CAT_CITY_NAME_EN[path]} in ${month}: ${catEventsWord(f.count, 'en')}`
+    : `${cat.name_ru} ${CAT_CITY_WHERE_RU[path]} в ${month}: ${catEventsWord(f.count, 'ru')}`;
+  const venues = f.venues.length
+    ? en
+      ? ` Venues: ${f.venues.join(', ')}.`
+      : ` Площадки: ${f.venues.join(', ')}.`
+    : '';
+  const lead = `${head}${en ? ' with dates, venues and prices.' : ' с датами, площадками и ценами.'}${venues}`;
+  return catFitDescription(
+    lead,
+    en ? CAT_DESC_TAILS_EN : CAT_DESC_TAILS_RU,
+    en ? CAT_DESC_FILL_EN : CAT_DESC_FILL_RU,
+  );
+}
+
+/** Интро: месяц + факты ячейки (categoryIntro — тот же текст, что в SPA). */
+function catMonthIntro(cat, path, lang, f, monthKey, list, totalCount) {
+  const en = lang === 'en';
+  const month = monthLabel(monthKey, en ? 'en' : 'ru', en ? 'plain' : 'prep');
+  const head = en ? `What is on in ${month}: ` : `Что происходит в ${month}: `;
+  const more =
+    totalCount > list.length
+      ? en
+        ? ` Showing the ${list.length} nearest of ${totalCount} events this month.`
+        : ` Показаны ${list.length} ближайших из ${totalCount} событий месяца.`
+      : '';
+  return `${head}${categoryIntro(cat, path, lang, f)}${more}`;
+}
+
+/** Крошка «Главная › Город › Категория › Месяц год» (категория — ссылка). */
+function catMonthCrumbChain({ path, cat, lang, monthKey, url }) {
+  const en = lang === 'en';
+  const catName = en ? cat.name_en : cat.name_ru;
+  const catHref = `${en ? '/en' : ''}/${path}/${cat.id}/`;
+  const base = pageCrumbChain({
+    path,
+    lang,
+    last: catName,
+    lastItem: `${SITE_URL}${catHref}`,
+    cityIsLink: true,
+  });
+  const withCatLink = base.map((c, i) => (i === base.length - 1 ? { ...c, href: catHref } : c));
+  return [
+    ...withCatLink,
+    { name: monthLabel(monthKey, lang, en ? 'plain' : 'cap'), href: null, item: url },
+  ];
+}
+
+/** Видимый блок #seo-catmonth-block. */
+function catMonthPageHtml({ cityPath, cat, lang, monthKey, items, total }) {
+  const en = lang === 'en';
+  const list = items.slice(0, CATMONTH_LIST_LIMIT);
+  const totalCount = Number.isFinite(total) ? total : items.length;
+  const truncated = totalCount > list.length;
+  const f = catCellFacts(items, lang);
+  const catName = en ? cat.name_en : cat.name_ru;
+  const loc = en ? CAT_CITY_NAME_EN[cityPath] || cityPath : CITY_NAME_RU_LOCATIVE[cityPath];
+  const url = `${SITE_URL}${en ? '/en' : ''}/${cityPath}/${cat.id}/${monthKey}/`;
+  const catHref = `${en ? '/en' : ''}/${cityPath}/${cat.id}/`;
+  const hubHref = `${en ? '/en' : ''}/${cityPath}/`;
+  const monthHref = `${en ? '/en' : ''}/${cityPath}/${monthKey}/`;
+  const monthText = monthLabel(monthKey, en ? 'en' : 'ru', en ? 'plain' : 'prep');
+  const crumbChain = catMonthCrumbChain({ path: cityPath, cat, lang, monthKey, url });
+  const faq = categoryFaq(cat, cityPath, lang, f);
+  const faqHtml = faq
+    .map((q) => `    <details><summary>${esc(q.q)}</summary><p>${esc(q.a)}</p></details>`)
+    .join('\n');
+  const rows = list.map(({ ev, date }) => {
+    const slug = eventSlug(ev, en ? 'en' : 'ru');
+    const href = `${en ? '/en' : ''}/event/${ev.id}/${slug}/`;
+    const name = en ? ev.title_en || ev.title || '' : ev.title_ru || ev.title || ev.title_en || '';
+    const price = ev.price != null ? Number(ev.price) : null;
+    const currency =
+      typeof ev.currency === 'string' && ev.currency ? ev.currency.toUpperCase() : '';
+    let priceText = '';
+    if (price != null && price > 0) priceText = currency ? `${price} ${currency}` : String(price);
+    else if (Boolean(ev.donation)) priceText = en ? 'Donation' : 'Донат';
+    else if (price === 0) priceText = en ? 'Free' : 'Бесплатно';
+    const parts = [];
+    if (date) {
+      parts.push(
+        `<time datetime="${esc(date)}">${esc(en ? enDate(date) : ruDate(date))}</time>`,
+      );
+    }
+    if (name) parts.push(`<a href="${esc(href)}">${esc(name)}</a>`);
+    if (priceText) parts.push(`<span>${esc(priceText)}</span>`);
+    return `    <li>${parts.join(' — ')}</li>`;
+  });
+  const lines = [
+    '<div id="seo-catmonth-block">',
+    crumbNavHtml(crumbChain, en ? 'Breadcrumbs' : 'Хлебные крошки'),
+    `  <h1>${esc(catMonthH1(cat, cityPath, lang, monthKey))}</h1>`,
+    `  <p>${esc(catMonthIntro(cat, cityPath, lang, f, monthKey, list, totalCount))}</p>`,
+    `  <p class="seo-updated">${en ? 'Data updated' : 'Данные обновлены'}: <time datetime="${TODAY_ISO}">${esc(
+      en ? enDate(TODAY_ISO) : ruDate(TODAY_ISO),
+    )}</time></p>`,
+    introOpenButtonHtml(DATE_OPEN_TEXT[en ? 'en' : 'ru']),
+    `  <h2>${esc(en ? `Events: ${catName}, ${monthText}` : `События: ${catName}, ${monthText}`)}</h2>`,
+    '  <ul>',
+    ...rows,
+    '  </ul>',
+  ];
+  if (truncated) {
+    lines.push(
+      `  <p class="seo-catmonth-more">${
+        en
+          ? `The remaining ${totalCount - list.length} of ${totalCount} events are on the city map:`
+          : `Остальные ${totalCount - list.length} из ${totalCount} событий — на карте города:`
+      } <a href="${esc(hubHref)}">${esc(en ? `all events in ${loc}` : `все события ${loc}`)}</a></p>`,
+    );
+  }
+  lines.push(
+    `  <p class="seo-catmonth-links"><a href="${esc(catHref)}">${esc(
+      en ? `All ${catName} events in ${loc}` : `${catName} ${loc}: афиша категории`,
+    )}</a> · <a href="${esc(`${en ? '/en' : ''}/${cityPath}/${monthKey}/`)}">${esc(
+      en ? `What is on in ${loc} in ${monthLabel(monthKey, 'en')}` : `События ${loc} в ${monthText}`,
+    )}</a> · <a href="${esc(hubHref)}">${esc(
+      en ? `All events in ${loc}` : `Все события ${loc}`,
+    )}</a></p>`,
+    '  <section class="seo-catmonth-faq">',
+    faqHtml,
+    '  </section>',
+    `  <script>${introOpenBoot('seo-catmonth-block')}</script>`,
+    '</div>',
+    '',
+  );
+  return { html: lines.join('\n'), faq };
+}
+
+/** JSON-LD страницы «город × категория × месяц»: @graph [CollectionPage,
+ *  ItemList (список на странице), BreadcrumbList из 5 звеньев, FAQPage]. */
+function catMonthJsonLd({ cityPath, cat, lang, monthKey, items, total, url, name, description, faq }) {
+  const en = lang === 'en';
+  const catName = en ? cat.name_en : cat.name_ru;
+  const totalCount = Number.isFinite(total) ? total : items.length;
+  const graph = [
+    {
+      '@type': 'CollectionPage',
+      url,
+      name,
+      description,
+      inLanguage: en ? 'en' : 'ru',
+      isPartOf: {
+        '@type': 'WebSite',
+        name: 'MyPins',
+        url: `${SITE_URL}${en ? '/en' : ''}/`,
+      },
+    },
+    {
+      '@type': 'ItemList',
+      numberOfItems: items.length,
+      itemListOrder: 'https://schema.org/ItemListOrderAscending',
+      itemListElement: items.map(({ ev }, i) => ({
+        '@type': 'ListItem',
+        position: i + 1,
+        name: en ? ev.title_en || ev.title || '' : ev.title_ru || ev.title || ev.title_en || '',
+        url: `${SITE_URL}${en ? '/en' : ''}/event/${ev.id}/${eventSlug(ev, en ? 'en' : 'ru')}/`,
+      })),
+    },
+    {
+      '@type': 'BreadcrumbList',
+      itemListElement: crumbLdItems(
+        catMonthCrumbChain({ path: cityPath, cat, lang, monthKey, url }),
+      ),
+    },
+    {
+      '@type': 'FAQPage',
+      mainEntity: (faq || []).map((q) => ({
+        '@type': 'Question',
+        name: q.q,
+        acceptedAnswer: { '@type': 'Answer', text: q.a },
+      })),
+    },
+  ];
+  return { '@context': 'https://schema.org', '@graph': graph };
+}
+
 // --- Главный ход ---
+
 
 
 /**
@@ -6825,18 +7122,47 @@ function monthPageHtml({ cityPath, monthKey, lang, list, cells, catById, total, 
       } <a href="${esc(hubHref)}">${esc(en ? `all events in ${loc}` : `все события ${loc}`)}</a></p>`,
     );
   }
-  if (facts.cellLinks.length) {
-    lines.push(
-      `  <h2>${esc(en ? 'Categories this month' : 'Категории месяца')}</h2>`,
-      `  <p>${facts.cellLinks
-        .map((cell) => {
-          const label2 = `${typeof cell.cat.emoji === 'string' ? cell.cat.emoji : ''} ${
-            en ? cell.cat.name_en || cell.cat.name_ru : cell.cat.name_ru
-          }`.trim();
-          return `<a href="${esc(`${en ? '/en' : ''}/${cityPath}/${cell.cat.id}/`)}">${esc(label2)}</a>`;
-        })
-        .join(' · ')}</p>`,
-    );
+  // «Категории месяца»: ссылки на посадочные «город × категория × месяц»
+  // (батч 1), если страница этого месяца опубликована; для остальных категорий
+  // — прежняя ссылка на категорийную страницу. Список расширен до ВСЕХ
+  // опубликованных cat-month страниц месяца (не только top-6 cellLinks) — у
+  // каждой новой страницы должна быть входящая ссылка с месячной.
+  {
+    const cmByCat = new Map();
+    for (const [cmKey, cmFlags] of CATMONTH_READY) {
+      const [cmCity, cmCatId, cmMonth] = cmKey.split('|');
+      if (cmCity !== cityPath || cmMonth !== monthKey) continue;
+      if (en ? !cmFlags.en : !cmFlags.ru) continue;
+      const cmCat = catById?.get?.(cmCatId);
+      if (cmCat) cmByCat.set(cmCatId, cmCat);
+    }
+    const entries = [];
+    const seenCats = new Set();
+    for (const cell of facts.cellLinks) {
+      if (!cell?.cat?.id || seenCats.has(cell.cat.id)) continue;
+      seenCats.add(cell.cat.id);
+      entries.push({ cat: cell.cat, href: cmByCat.has(cell.cat.id)
+        ? `${en ? '/en' : ''}/${cityPath}/${cell.cat.id}/${monthKey}/`
+        : `${en ? '/en' : ''}/${cityPath}/${cell.cat.id}/` });
+    }
+    for (const [catId, cmCat] of cmByCat) {
+      if (seenCats.has(catId)) continue;
+      seenCats.add(catId);
+      entries.push({ cat: cmCat, href: `${en ? '/en' : ''}/${cityPath}/${catId}/${monthKey}/` });
+    }
+    if (entries.length) {
+      lines.push(
+        `  <h2>${esc(en ? 'Categories this month' : 'Категории месяца')}</h2>`,
+        `  <p>${entries
+          .map((e) => {
+            const label2 = `${typeof e.cat.emoji === 'string' ? e.cat.emoji : ''} ${
+              en ? e.cat.name_en || e.cat.name_ru : e.cat.name_ru
+            }`.trim();
+            return `<a href="${esc(e.href)}">${esc(label2)}</a>`;
+          })
+          .join(' · ')}</p>`,
+      );
+    }
   }
   const links = [
     `<a href="${esc(hubHref)}">${esc(en ? `All events in ${loc}` : `Все события ${loc}`)}</a>`,
@@ -8191,6 +8517,29 @@ async function main() {
   console.log(
     `  «город × месяц»: ${[...MONTH_PLAN.values()].reduce((n, a) => n + a.length, 0)} ячеек у ${MONTH_PLAN.size} городов`,
   );
+  // План «город × категория × месяц» (батч 1: месяцы горизонта БЕЗ текущего).
+  // Считаем ДО городских/месячных/категорийных страниц: на них нужны ссылки
+  // только на реально опубликованные страницы (гейт >= 3 событий ячейки в окне
+  // месяца, EN-версия — >= 3 EN-событий).
+  for (const c of CITY_PAGES) {
+    for (const cat of categories) {
+      if (!cat || typeof cat.id !== 'string' || !cat.id) continue;
+      for (const mk of catMonthKeys()) {
+        const ru = catMonthEvents(events, c.path, cat.id, mk, 'ru');
+        if (ru.length < CATMONTH_MIN_EVENTS) continue;
+        const en = catMonthEvents(events, c.path, cat.id, mk, 'en');
+        CATMONTH_READY.set(catMonthKeyOf(c.path, cat.id, mk), {
+          ru: true,
+          en: en.length >= CATMONTH_MIN_EVENTS,
+        });
+      }
+    }
+  }
+  console.log(
+    `  «город × категория × месяц» (${catMonthKeys().join(', ')}): ${CATMONTH_READY.size} ячеек, страниц ${
+      CATMONTH_READY.size + [...CATMONTH_READY.values()].filter((v) => v.en).length
+    }`,
+  );
   // Снимок состава месяцев ДЛЯ SPA-блока «Другие месяцы»: ровно те ключи, для
   // которых эта сборка записала страницы (RU — MONTH_READY, EN — те же ключи
   // после EN-гейта, как в monthSiblingKeys). SPA не должен считать горизонт от
@@ -8556,6 +8905,127 @@ async function main() {
   console.log(
     `  «на этой неделе»: страниц RU ${weekPagesRu}, EN ${weekPagesEn}` +
       (weekBuilt.length ? ` (${weekBuilt.join('; ')})` : ''),
+  );
+
+  // --- «Город × категория × месяц» (батч 1: январь/февраль 2027) ---------
+  // Страницы пишутся только для ячеек из CATMONTH_READY (гейт >= 3 событий
+  // ячейки в окне месяца); EN-версия — только при >= 3 EN-событий. Ячейка < 3
+  // страницы не получает (URL → 404 — как у категорийных).
+  let catMonthPagesRu = 0;
+  let catMonthPagesEn = 0;
+  const catMonthBuilt = [];
+  for (const [cmKey, cmFlags] of CATMONTH_READY) {
+    const [cmCity, cmCatId, cmMonth] = cmKey.split('|');
+    const cmCat = catById.get(cmCatId);
+    if (!cmCat) continue;
+    const itemsRu = catMonthEvents(events, cmCity, cmCatId, cmMonth, 'ru');
+    if (itemsRu.length < CATMONTH_MIN_EVENTS) continue;
+    const totalRu = itemsRu.length;
+    const listRu = itemsRu.slice(0, CATMONTH_LIST_LIMIT);
+    const url = `${SITE_URL}/${cmCity}/${cmCatId}/${cmMonth}/`;
+    const enUrl = `${SITE_URL}/en/${cmCity}/${cmCatId}/${cmMonth}/`;
+    const paired = cmFlags.en;
+    const fRu = catCellFacts(itemsRu, 'ru');
+    const titleRu = catMonthTitle(cmCat, cmCity, 'ru', cmMonth);
+    const descRu = catMonthDescription(cmCat, cmCity, 'ru', fRu, cmMonth);
+    const blockRu = catMonthPageHtml({
+      cityPath: cmCity,
+      cat: cmCat,
+      lang: 'ru',
+      monthKey: cmMonth,
+      items: itemsRu,
+      total: totalRu,
+    });
+    writePage(baseHtml, `${cmCity}/${cmCatId}/${cmMonth}`, {
+      lang: 'ru',
+      title: titleRu,
+      description: descRu,
+      canonical: url,
+      ogTitle: titleRu,
+      ogDescription: descRu,
+      ogUrl: url,
+      ogImage: LOGO_URL,
+      jsonLd: catMonthJsonLd({
+        cityPath: cmCity,
+        cat: cmCat,
+        lang: 'ru',
+        monthKey: cmMonth,
+        items: listRu,
+        total: totalRu,
+        url,
+        name: titleRu,
+        description: descRu,
+        faq: blockRu.faq,
+      }),
+      hreflang: paired
+        ? [
+            { hreflang: 'ru', href: url },
+            { hreflang: 'en', href: enUrl },
+            { hreflang: 'x-default', href: enRoot },
+          ]
+        : [
+            { hreflang: 'ru', href: url },
+            { hreflang: 'x-default', href: url },
+          ],
+      bodySeo: blockRu.html,
+    });
+    locs.push(url);
+    if (paired) hreflangPairs.set(url, enUrl);
+    lastmods.set(url, TODAY_ISO);
+    catMonthPagesRu += 1;
+    catMonthBuilt.push(`${cmCity}/${cmCatId}/${cmMonth} ${totalRu}${paired ? '+EN' : ''}`);
+
+    if (paired) {
+      const itemsEn = catMonthEvents(events, cmCity, cmCatId, cmMonth, 'en');
+      const totalEn = itemsEn.length;
+      const listEn = itemsEn.slice(0, CATMONTH_LIST_LIMIT);
+      const fEn = catCellFacts(itemsEn, 'en');
+      const titleEn = catMonthTitle(cmCat, cmCity, 'en', cmMonth);
+      const descEn = catMonthDescription(cmCat, cmCity, 'en', fEn, cmMonth);
+      const blockEn = catMonthPageHtml({
+        cityPath: cmCity,
+        cat: cmCat,
+        lang: 'en',
+        monthKey: cmMonth,
+        items: itemsEn,
+        total: totalEn,
+      });
+      writePage(baseHtml, `en/${cmCity}/${cmCatId}/${cmMonth}`, {
+        lang: 'en',
+        title: titleEn,
+        description: descEn,
+        canonical: enUrl,
+        ogTitle: titleEn,
+        ogDescription: descEn,
+        ogUrl: enUrl,
+        ogImage: LOGO_URL,
+        jsonLd: catMonthJsonLd({
+          cityPath: cmCity,
+          cat: cmCat,
+          lang: 'en',
+          monthKey: cmMonth,
+          items: listEn,
+          total: totalEn,
+          url: enUrl,
+          name: titleEn,
+          description: descEn,
+          faq: blockEn.faq,
+        }),
+        hreflang: [
+          { hreflang: 'en', href: enUrl },
+          { hreflang: 'ru', href: url },
+          { hreflang: 'x-default', href: enRoot },
+        ],
+        bodySeo: blockEn.html,
+      });
+      locs.push(enUrl);
+      lastmods.set(enUrl, TODAY_ISO);
+      catMonthPagesEn += 1;
+    }
+  }
+  console.log(
+    `  «город × категория × месяц»: страниц RU ${catMonthPagesRu}, EN ${catMonthPagesEn}` +
+      (catMonthBuilt.length ? ` (${catMonthBuilt.slice(0, 12).join('; ')}${catMonthBuilt.length > 12 ? ' …' : ''})` : ''),
   );
 
   // --- «Город × сегодня»: страницы пишутся ВСЕГДА (200 при любом дне) ------
