@@ -80,7 +80,9 @@ function decodeEntities(s) {
     .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
     .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
     .replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>').replace(/&#039;|&apos;/g, "'").replace(/&nbsp;/g, ' ');
+    .replace(/&gt;/g, '>').replace(/&#039;|&apos;/g, "'").replace(/&nbsp;/g, ' ')
+    // у danangleisure в JSON-LD встречается percent-кодированный амперсанд (`Festive Dining %26 New`)
+    .replace(/%26/g, '&').replace(/%27/g, "'").replace(/%22/g, '"');
 }
 
 function todayVn() {

@@ -87,7 +87,11 @@ function decodeEntities(s) {
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&#039;|&apos;/g, "'")
-    .replace(/&nbsp;/g, ' ');
+    .replace(/&nbsp;/g, ' ')
+    // percent-кодированный амперсанд в JSON-LD («Festive Dining %26 New Year»)
+    .replace(/%26/g, '&')
+    .replace(/%27/g, "'")
+    .replace(/%22/g, '"');
 }
 
 function todayVn() {
