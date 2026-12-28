@@ -186,11 +186,16 @@ test('снапшот: живой режим, 402-режим и meta', async (t) 
 
   // meta в обоих файлах одинаковая
   assert.deepEqual(liveActive.meta, liveFull.meta);
-  // SPA-файл не потяжелел полями: photos/website/description* в карточках нет
+  // SPA-файл не потяжелел тяжёлыми полями: website/description* в карточках нет.
+  // photos — ЕСТЬ (2026-12-29): карточка после клика по пину должна показать
+  // превью сразу, не дожидаясь get_public_event (из РФ этот RPC идёт 3-10 с,
+  // и полоса фото всё это время висела серым скелетом). Стоимость — URL фото
+  // (1 строка на карточку, ~+40 КБ gzip на общий снимок).
   const firstCard = liveActive.cards[0];
-  for (const key of ['photos', 'website', 'description_ru', 'description_en']) {
+  for (const key of ['website', 'description_ru', 'description_en']) {
     assert.equal(firstCard[key], undefined, `в events.json появилось поле ${key}`);
   }
+  assert.ok(Array.isArray(firstCard.photos), 'photos в events.json должен быть массивом');
 
   // «Прод» для второго прогона — реальный результат живой сборки.
   prodFullPayload = liveFull;

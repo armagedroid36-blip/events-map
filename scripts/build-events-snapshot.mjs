@@ -370,11 +370,12 @@ async function main() {
   // аварийной: именно из него страницы событий берут описание и фото, когда
   // БД закрыта по квоте.
   const meta = await buildFullSnapshot({ dbWorked });
-  attachSnapshotMeta(meta);
 
   // Фото карточек в снимок карты (см. attachPhotosFromFull): без них карточка
   // после клика по пину рисовала серый скелет, пока не ответит get_public_event.
+  // До attachSnapshotMeta: он дописывает payload.meta в тот же events.json.
   if (cards) attachPhotosFromFull(cards, categories, activeGeneratedAt);
+  attachSnapshotMeta(meta);
 }
 
 /** Фото для карточек снимка карты: RPC list_active_event_cards фото не отдаёт,
