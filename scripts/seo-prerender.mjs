@@ -6525,8 +6525,9 @@ function textSimilarity(a, b) {
   return (2 * prev[m]) / (n + m);
 }
 
-/** Уже опубликованные тексты батча «город × категория × месяц» (по городу,
- *  категории и языку) — для гейта уникальности новых страниц. */
+/** Уже принятые тексты батча «город × категория × месяц» (ключ — язык):
+ *  гейт уникальности сравнивает новую страницу со ВСЕМ набором своего языка
+ *  (ТЗ, критерий 5: max схожесть ≤ 0.60 по всему набору). */
 const CATMONTH_TEXTS = new Map();
 const CATMONTH_SIM_LIMIT = 0.6;
 
@@ -6637,16 +6638,16 @@ function catMonthIntro(cat, path, lang, f, monthKey, list, totalCount, dates = [
   if (en) {
     parts.push(
       [
-        `${n} ${catEventsWord(n, 'en')}: ${name} ${where} in ${month} — dates, venues and prices.`,
-        `What is on ${where} in ${month}: ${name}, ${n} ${catEventsWord(n, 'en')} with dates and venues.`,
-        `The ${month} ${name} listing ${where}: ${n} ${catEventsWord(n, 'en')} with times and places.`,
+        `${catEventsWord(n, 'en')}: ${name} ${where} in ${month} — dates, venues and prices.`,
+        `What is on ${where} in ${month}: ${name}, ${catEventsWord(n, 'en')} with dates and venues.`,
+        `The ${month} ${name} listing ${where}: ${catEventsWord(n, 'en')} with times and places.`,
       ][v(0)],
     );
   } else {
     parts.push(
       [
         `${capFirst(name)} ${where} в ${month}: ${catEventsWord(n, 'ru')} с датами, площадками и ценами.`,
-        `Афиша на ${month}: ${name} ${where} — ${catEventsWord(n, 'ru')} с датами и местами.`,
+        `Афиша в ${month}: ${name} ${where} — ${catEventsWord(n, 'ru')} с датами и местами.`,
         `Что посмотреть ${where} в ${month}: ${name}, ${catEventsWord(n, 'ru')} в афише месяца.`,
       ][v(0)],
     );
@@ -6739,9 +6740,9 @@ function catMonthFaq(cat, path, lang, f, monthKey, dates = []) {
       `What does the ${month} ${name} programme ${where} include?`,
     ][v(0)];
     const a1 = [
-      `${f.count} ${catEventsWord(f.count, 'en')} ${where} in ${month}${dt ? `: ${dt}` : ''}.`,
-      `The ${month} list has ${f.count} ${catEventsWord(f.count, 'en')}${dt ? `, dated ${dt}` : ''}.`,
-      `${f.count} ${catEventsWord(f.count, 'en')} announced${dt ? ` for ${dt}` : ''}.`,
+      `${catEventsWord(f.count, 'en')} ${where} in ${month}${dt ? `: ${dt}` : ''}.`,
+      `The ${month} list has ${catEventsWord(f.count, 'en')}${dt ? `, dated ${dt}` : ''}.`,
+      `${catEventsWord(f.count, 'en')} announced${dt ? ` for ${dt}` : ''}.`,
     ][v(1)];
     const q2 = [
       `When do the ${name} events happen in ${month}?`,
@@ -6776,8 +6777,8 @@ function catMonthFaq(cat, path, lang, f, monthKey, dates = []) {
   }
   const q1 = [
     `Сколько событий ${name} ${where} в ${month}?`,
-    `Сколько всего ${name} ${where} в ${month}?`,
-    `Какая программа ${name} ${where} на ${month}?`,
+    `Что в программе ${where} в ${month}: ${name}?`,
+    `Какая программа ${name} ${where} в ${month}?`,
   ][v(0)];
   const a1 = [
     `${catEventsWord(f.count, 'ru')} ${where} в ${month}${dt ? `: ${dt}` : ''}.`,
@@ -6885,7 +6886,7 @@ function catMonthPageHtml({ cityPath, cat, lang, monthKey, items, total }) {
       en ? enDate(TODAY_ISO) : ruDate(TODAY_ISO),
     )}</time></p>`,
     introOpenButtonHtml(DATE_OPEN_TEXT[en ? 'en' : 'ru']),
-    `  <h2>${esc(en ? `Events: ${catName}, ${monthText}` : `События: ${catName}, ${monthText}`)}</h2>`,
+    `  <h2>${esc(en ? `Events: ${catName}, ${monthText}` : `События: ${catName} в ${monthText}`)}</h2>`,
     '  <ul>',
     ...rows,
     '  </ul>',
@@ -8780,7 +8781,9 @@ async function main() {
       for (const mk of catMonthKeys()) {
         const itemsRu = catMonthEvents(events, c.path, cat.id, mk, 'ru');
         if (itemsRu.length < CATMONTH_MIN_EVENTS) continue;
-        const gateRuKey = `${c.path}|${cat.id}|ru`;
+        // ключ гейта — язык: новая страница сравнивается со ВСЕМИ уже принятыми
+        // в этой сборке страницами класса того же языка (max ≤ 0.60)
+        const gateRuKey = 'ru';
         const blockRu = catMonthPageHtml({
           cityPath: c.path,
           cat,
@@ -8813,7 +8816,7 @@ async function main() {
 
         const itemsEn = catMonthEvents(events, c.path, cat.id, mk, 'en');
         if (itemsEn.length >= CATMONTH_MIN_EVENTS) {
-          const gateEnKey = `${c.path}|${cat.id}|en`;
+          const gateEnKey = 'en';
           const blockEn = catMonthPageHtml({
             cityPath: c.path,
             cat,

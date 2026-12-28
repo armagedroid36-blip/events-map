@@ -178,7 +178,7 @@ export default function CityCategoryMonth({
         </h1>
         <p className="mt-3 text-sm leading-relaxed text-gray-700">{intro}</p>
         <h2 className="mt-5 text-base font-semibold text-gray-900">
-          {en ? `Events: ${catName}, ${monthText}` : `События: ${catName}, ${monthText}`}
+          {en ? `Events: ${catName}, ${monthText}` : `События: ${catName} в ${monthText}`}
         </h2>
         <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-gray-700">
           {list.map(({ ev, date }) => {

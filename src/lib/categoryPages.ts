@@ -1185,16 +1185,16 @@ export function categoryMonthIntro(
   if (en) {
     parts.push(
       [
-        `${n} ${eventsWord(n, 'en')}: ${name} ${where} in ${month} — dates, venues and prices.`,
-        `What is on ${where} in ${month}: ${name}, ${n} ${eventsWord(n, 'en')} with dates and venues.`,
-        `The ${month} ${name} listing ${where}: ${n} ${eventsWord(n, 'en')} with times and places.`,
+        `${eventsWord(n, 'en')}: ${name} ${where} in ${month} — dates, venues and prices.`,
+        `What is on ${where} in ${month}: ${name}, ${eventsWord(n, 'en')} with dates and venues.`,
+        `The ${month} ${name} listing ${where}: ${eventsWord(n, 'en')} with times and places.`,
       ][v(0)],
     );
   } else {
     parts.push(
       [
         `${capFirst(name)} ${where} в ${month}: ${eventsWord(n, 'ru')} с датами, площадками и ценами.`,
-        `Афиша на ${month}: ${name} ${where} — ${eventsWord(n, 'ru')} с датами и местами.`,
+        `Афиша в ${month}: ${name} ${where} — ${eventsWord(n, 'ru')} с датами и местами.`,
         `Что посмотреть ${where} в ${month}: ${name}, ${eventsWord(n, 'ru')} в афише месяца.`,
       ][v(0)],
     );
@@ -1294,9 +1294,9 @@ export function categoryMonthFaq(
       `What does the ${month} ${name} programme ${where} include?`,
     ][v(0)];
     const a1 = [
-      `${f.count} ${eventsWord(f.count, 'en')} ${where} in ${month}${dt ? `: ${dt}` : ''}.`,
-      `The ${month} list has ${f.count} ${eventsWord(f.count, 'en')}${dt ? `, dated ${dt}` : ''}.`,
-      `${f.count} ${eventsWord(f.count, 'en')} announced${dt ? ` for ${dt}` : ''}.`,
+      `${eventsWord(f.count, 'en')} ${where} in ${month}${dt ? `: ${dt}` : ''}.`,
+      `The ${month} list has ${eventsWord(f.count, 'en')}${dt ? `, dated ${dt}` : ''}.`,
+      `${eventsWord(f.count, 'en')} announced${dt ? ` for ${dt}` : ''}.`,
     ][v(1)];
     const q2 = [
       `When do the ${name} events happen in ${month}?`,
@@ -1331,8 +1331,8 @@ export function categoryMonthFaq(
   }
   const q1 = [
     `Сколько событий ${name} ${where} в ${month}?`,
-    `Сколько всего ${name} ${where} в ${month}?`,
-    `Какая программа ${name} ${where} на ${month}?`,
+    `Что в программе ${where} в ${month}: ${name}?`,
+    `Какая программа ${name} ${where} в ${month}?`,
   ][v(0)];
   const a1 = [
     `${eventsWord(f.count, 'ru')} ${where} в ${month}${dt ? `: ${dt}` : ''}.`,
