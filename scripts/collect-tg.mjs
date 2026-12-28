@@ -43,25 +43,30 @@ const DRY_RUN = process.env.DRY_RUN === '1';
 // Каналы: город, страна. fallback — координаты центра города, используются
 // ТОЛЬКО как эталон для отбраковки в geocode (геокодер «угадал» центр),
 // в координаты события НЕ подставляются.
+const VN_KEYWORDS = ['квиз', 'йога', 'настолки', 'мафия', 'медитаци', 'мастер-класс', 'рисован', 'глин', 'концерт', 'вечеринк', 'выставк', 'фестивал', 'тур', 'экскурси', 'нетворк', 'speaking', 'english'];
+const VN_FALLBACK = {
+  'Нячанг': { lat: 12.2388, lng: 109.1967 },
+  // Центр Дананга = Hải Châu (Nominatim 16.058954/108.219484; админ-граница 16.0685010/108.2240242).
+  // Прежний 16.0544/108.2022 был на 2.5 км западнее: карточки без адреса/зоны вставали мимо центра.
+  'Дананг': { lat: 16.058954, lng: 108.219484 },
+};
+
+/** Канал афиши Вьетнама: город + координаты центра (fallback) + UTC+7 */
+function vnChannel(username, city) {
+  return { username, city, country: 'VN', tzMin: 420, fallback: VN_FALLBACK[city], keywords: VN_KEYWORDS };
+}
+
 const CHANNELS = [
-  {
-    username: 'nyachang_ru',
-    city: 'Нячанг',
-    country: 'VN',
-    tzMin: 420, // UTC+7
-    fallback: { lat: 12.2388, lng: 109.1967 },
-    keywords: ['квиз', 'йога', 'настолки', 'мафия', 'медитаци', 'мастер-класс', 'рисован', 'глин', 'концерт', 'вечеринк', 'выставк', 'фестивал', 'тур', 'экскурси', 'нетворк', 'speaking', 'english'],
-  },
-  {
-    username: 'danang_afisha',
-    city: 'Дананг',
-    country: 'VN',
-    tzMin: 420, // UTC+7
-    // Центр Дананга = Hải Châu (Nominatim 16.058954/108.219484; админ-граница 16.0685010/108.2240242).
-    // Прежний 16.0544/108.2022 был на 2.5 км западнее: карточки без адреса/зоны вставали мимо центра.
-    fallback: { lat: 16.058954, lng: 108.219484 },
-    keywords: ['квиз', 'йога', 'настолки', 'мафия', 'медитаци', 'мастер-класс', 'рисован', 'глин', 'концерт', 'вечеринк', 'выставк', 'фестивал', 'тур', 'экскурси', 'нетворк', 'speaking', 'english'],
-  },
+  // ——— Нячанг ———
+  vnChannel('nyachang_ru', 'Нячанг'),
+  // 1510: добавлены живые афиши Нячанга (проверено 29.12.2026, dry-run: у первой в ленте
+  // 15 будущих событий с явной датой, у второй 11, у третьей 8 — события идут с датами,
+  // ссылками на карты и контактами, формат тот же, что у nyachang_ru).
+  vnChannel('afisha_nhatrang', 'Нячанг'),
+  vnChannel('eventnhatrang', 'Нячанг'),
+  vnChannel('nha_trang_afisha', 'Нячанг'),
+  // ——— Дананг ———
+  vnChannel('danang_afisha', 'Дананг'),
 ];
 
 // ===== Месяцы и дни (русский) =====
@@ -856,6 +861,64 @@ function sameTitleKey(title, city) {
 }
 
 /** Загрузка ключей дублей + живых событий (для объединения повторных анонсов) */
+// ===== Кросс-канальные дубли: одна и та же афиша в разных каналах =====
+// 29.12.2026: с добавлением каналов Нячанга один и тот же концерт приходит из двух
+// каналов разными постами: «Мумий Тролль Нячанг» (nha_trang_afisha) и ««Мумий Тролль»
+// концерт в Нячанге 8 января» — ключ title|start_date их не видит, а dedupe-events
+// склеивает только по 3+ общим словам и одному адресу. Ловим на входе: тот же город
+// и та же дата + 2 общих ЗНАЧИМЫХ слова (транслит, первые 5 букв, служебные слова
+// вроде «мастер-класс», «концерт», «встреча» и город — мимо).
+const TG_TRANSLIT = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i',
+  й: 'i', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f',
+  х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ы: 'y', э: 'e', ю: 'yu', я: 'ya', ь: '', ъ: '' };
+const TG_TOKEN_STOP = new Set(['maste', 'klass', 'konce', 'vstre', 'treni', 'prakt', 'ioga', 'yoga',
+  'veche', 'igra', 'kviz', 'novog', 'novyi', 'prazd', 'shkol', 'obuch', 'zanya', 'mesto', 'gorod',
+  'centr', 'sever', 'prazd', 'master', 'class', 'dance', 'night', 'party', 'music', 'show', 'club']);
+
+export function tgTitleTokens(title) {
+  const lat = [...String(title || '').toLowerCase()].map((c) => (TG_TRANSLIT[c] ?? c)).join('');
+  const out = new Set();
+  for (const w of lat.match(/[a-z0-9а-яё]+/gi) || []) {
+    if (w.length < 3) continue;
+    const t = w.slice(0, 5);
+    if (TG_TOKEN_STOP.has(t)) continue;
+    out.add(t);
+  }
+  return out;
+}
+
+/** Токен-ключ города (иначе «Нячанг» в названии совпадает с городом), для сравнения названий. */
+function tgCityTokens(city) {
+  return tgTitleTokens(city);
+}
+
+/** Похоже ли название на уже собранное в этом городе на эту дату (2+ общих значимых слова).
+ *  Одно общее слово — тоже дубль, если это имя/бренд (длина ≥4) и время начала совпадает
+ *  (±30 мин): «GUF Нячанг» ↔ «Гуф в Нячанге Asia Tour» (транслит даёт guf), а разные
+ *  занятия одного вида («ХАТХА-ЙОГА» ↔ «ПРАКТИКА ХАТХА-ЙОГИ») в разное время — не дубль. */
+export function tgTitleDupe(title, city, list, time = null) {
+  const a = tgTitleTokens(title);
+  for (const t of tgCityTokens(city)) a.delete(t);
+  if (a.size < 1) return null;
+  const mins = (t) => {
+    if (!t) return null;
+    const m = String(t).match(/^(\d{1,2}):(\d{2})/);
+    return m ? +m[1] * 60 + +m[2] : null;
+  };
+  const t0 = mins(time);
+  for (const row of list || []) {
+    const b = tgTitleTokens(row.title);
+    for (const t of tgCityTokens(city)) b.delete(t);
+    const common = [...a].filter((x) => b.has(x));
+    if (common.length >= 2) return { common, title: row.title };
+    if (common.length === 1 && common[0].length >= 3 && (a.size === 1 || b.size === 1)) {
+      const t1 = mins(row.time);
+      if (t0 !== null && t1 !== null && Math.abs(t0 - t1) <= 30) return { common, title: row.title };
+    }
+  }
+  return null;
+}
+
 async function existingKeys() {
   let data;
   try {
@@ -864,11 +927,11 @@ async function existingKeys() {
     data = await selectAll(
       db,
       'events',
-      'id, title, start_date, end_date, recurrence, website, status, city',
+      'id, title, start_date, end_date, recurrence, website, status, city, start_time',
     );
   } catch (e) {
     console.error('Ошибка чтения дублей:', e.message);
-    return { seen: new Set(), sites: new Set(), siteDates: new Map(), liveByTitle: new Map() };
+    return { seen: new Set(), sites: new Set(), siteDates: new Map(), liveByTitle: new Map(), byCityDate: new Map() };
   }
   const seen = new Set();
   const sites = new Set();
@@ -876,6 +939,8 @@ async function existingKeys() {
   // LLM перевёл название иначе и ключ title|start_date не совпал).
   const siteDates = new Map();
   const liveByTitle = new Map();
+  // `${city}|${date}` → [{ title }] живых/на модерации карточек: для кросс-канального дубля
+  const byCityDate = new Map();
   for (const e of data || []) {
     seen.add(normKey(e.title, e.start_date));
     if (e.website) {
@@ -888,9 +953,12 @@ async function existingKeys() {
       const k = sameTitleKey(e.title, e.city);
       if (!liveByTitle.has(k)) liveByTitle.set(k, []);
       liveByTitle.get(k).push(e);
+      const dk = `${e.city}|${String(e.start_date || '').slice(0, 10)}`;
+      if (!byCityDate.has(dk)) byCityDate.set(dk, []);
+      byCityDate.get(dk).push({ title: e.title, time: e.start_time ? String(e.start_time).slice(0, 5) : null });
     }
   }
-  return { seen, sites, siteDates, liveByTitle };
+  return { seen, sites, siteDates, liveByTitle, byCityDate };
 }
 
 /** Страница канала: первая, или ?before=<pid> — посты старше указанного */
@@ -904,7 +972,7 @@ async function fetchChannel(username, before) {
 }
 
 async function main() {
-  const { seen, sites, siteDates, liveByTitle } = await existingKeys();
+  const { seen, sites, siteDates, liveByTitle, byCityDate } = await existingKeys();
   let inserted = 0;
 
   for (const ch of CHANNELS) {
@@ -992,6 +1060,14 @@ async function main() {
         const title = cleanCardText(extractTitle(post.text));
         const key = normKey(title, when.date);
         if (seen.has(key)) continue;
+
+        // Кросс-канальный дубль: тот же город + дата + 2 общих значимых слова названия
+        const cdKey = `${ch.city}|${when.date}`;
+        const titleDupe = tgTitleDupe(title, ch.city, byCityDate.get(cdKey), when.time);
+        if (titleDupe) {
+          console.log(`  - ${post.pid}: дубль названия (${titleDupe.common.join(', ')}) ↔ «${titleDupe.title.slice(0, 40)}» — пропуск`);
+          continue;
+        }
 
         // Повторный анонс того же занятия (еженедельная афиша): тот же канал,
         // то же название, дата в пределах 14 дней от первой — продлеваем
@@ -1200,6 +1276,8 @@ async function main() {
         } else {
           inserted++;
           seen.add(key);
+          if (!byCityDate.has(cdKey)) byCityDate.set(cdKey, []);
+          byCityDate.get(cdKey).push({ title, time: row.start_time ? String(row.start_time).slice(0, 5) : null });
           if (row.website) {
             const w = String(row.website).trim();
             sites.add(w);
