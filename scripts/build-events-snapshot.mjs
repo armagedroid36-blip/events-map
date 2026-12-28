@@ -344,9 +344,10 @@ async function main() {
   // подписи категорий в фактах и фильтрах.
   const categories =
     catFromDb.length || !adoptedPayload?.categories ? catFromDb : adoptedPayload.categories;
+  const activeGeneratedAt = new Date().toISOString();
   if (cards) {
     const payload = {
-      generated_at: new Date().toISOString(),
+      generated_at: activeGeneratedAt,
       source: 'list_active_event_cards',
       count: cards.length,
       // Категории — в том же файле: карточке события они нужны для подписи в
@@ -370,6 +371,48 @@ async function main() {
   // БД закрыта по квоте.
   const meta = await buildFullSnapshot({ dbWorked });
   attachSnapshotMeta(meta);
+
+  // Фото карточек в снимок карты (см. attachPhotosFromFull): без них карточка
+  // после клика по пину рисовала серый скелет, пока не ответит get_public_event.
+  if (cards) attachPhotosFromFull(cards, categories, activeGeneratedAt);
+}
+
+/** Фото для карточек снимка карты: RPC list_active_event_cards фото не отдаёт,
+ *  и карточка после клика по пину показывала серый скелет, пока не ответит
+ *  get_public_event (из РФ этот RPC идёт 3-10 с, бывает 20+: «картинки не
+ *  подгружаются»). Берём фото из полного снимка (events-full.json — там они уже
+ *  есть, по одному на карточку) и переписываем снимки карты (events.json и
+ *  городские): превью появляется сразу, полный объект get_public_event
+ *  догружает описание/контакты как раньше. Полного снимка нет — не трогаем. */
+function attachPhotosFromFull(cards, categories, generatedAt) {
+  const full = cardsOf(readJsonFile(FULL_FILE));
+  if (!full || !full.length) return;
+  const photoById = new Map();
+  for (const f of full) {
+    const ph = Array.isArray(f?.photos) ? f.photos.filter((p) => typeof p === 'string' && p.trim()) : [];
+    if (f?.id && ph.length) photoById.set(String(f.id), ph.slice(0, 3));
+  }
+  if (!photoById.size) return;
+  let withPhoto = 0;
+  for (const c of cards) {
+    const ph = photoById.get(String(c.id));
+    if (ph && ph.length) {
+      c.photos = ph;
+      withPhoto += 1;
+    } else if (!Array.isArray(c.photos)) {
+      c.photos = [];
+    }
+  }
+  const payload = {
+    generated_at: generatedAt,
+    source: 'list_active_event_cards',
+    count: cards.length,
+    categories,
+    cards,
+  };
+  fs.writeFileSync(OUT_FILE, JSON.stringify(payload));
+  writeCitySnapshots(cards, categories, generatedAt);
+  console.log(`[snapshot] фото карточек из events-full: ${withPhoto} из ${cards.length}`);
 }
 
 /* ------------------------------------------------------------------ */
