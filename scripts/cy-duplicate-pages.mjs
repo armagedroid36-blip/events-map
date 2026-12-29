@@ -138,6 +138,19 @@ export const CN_DUPLICATE_SLUGS = new Map([
         'старая страница отдаёт 308 на каноническую',
     },
   ],
+  [
+    // 1857: вторая CN-страница одного визита Paddington в Paradox Museum (30.12.2026 11:00)
+    // под другим слагом «…brings-christmas-magic-to-paradox-2026-12-30». Канон — интервальная
+    // страница 26.12→06.01 11:00 (Paradox Museum Limassol, 34.6852901,33.0332657).
+    'paddington-brings-christmas-magic-to-paradox-2026-12-30',
+    {
+      keep: 'https://cyprusnow.app/event/paddington-christmas-meet-greet-at-paradox-museum-limassol-2026-12-26',
+      why:
+        'одно событие: встреча с Paddington в Paradox Museum Limassol, 11:00, 30.12 внутри ' +
+        'живого канона-интервала 26.12–06.01 (канон 23235e6f); дата-карточки 26/27/29.12, 02–05.01 уже сняты ' +
+        'как дубли (dot-1856/1857)',
+    },
+  ],
 ]);
 
 // Принимает ссылку страницы или слаг, возвращает запись о дубле либо null.
