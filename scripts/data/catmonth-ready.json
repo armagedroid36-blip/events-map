@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-29T06:33:37.395Z",
+ "generated_at": "2026-12-29T13:30:40.833Z",
  "items": {
   "bali|concert|january-2027": {
    "ru": true,
@@ -52,6 +52,11 @@
    "since": "2026-12-29"
   },
   "nha-trang|meetup|january-2027": {
+   "ru": true,
+   "en": true,
+   "since": "2026-12-29"
+  },
+  "nha-trang|sport|january-2027": {
    "ru": true,
    "en": true,
    "since": "2026-12-29"
@@ -187,6 +192,11 @@
    "since": "2026-12-29"
   },
   "limassol|sport|january-2027": {
+   "ru": true,
+   "en": true,
+   "since": "2026-12-29"
+  },
+  "limassol|sport|february-2027": {
    "ru": true,
    "en": true,
    "since": "2026-12-29"
