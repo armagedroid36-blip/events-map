@@ -1107,7 +1107,14 @@ export function categoryMonthTitle(
   monthKey: string,
 ): string {
   const h1 = categoryMonthH1(cat, path, lang, monthKey);
-  if (lang === 'en') return `${h1}: what's on | MyPins`;
+  // ЗЕРКАЛО catMonthTitle: EN-хвост «: what's on» на длинных h1 вылезал за 70.
+  if (lang === 'en') {
+    const full = `${h1}: what's on | MyPins`;
+    if (escLen(full) <= 70) return full;
+    const short = `${h1} | MyPins`;
+    if (escLen(short) <= 70) return short;
+    return `${shortName(h1, 56)} | MyPins`;
+  }
   const full = `${h1}: афиша и куда сходить | MyPins`;
   if (escLen(full) <= 70) return full;
   return `${h1}: афиша | MyPins`;

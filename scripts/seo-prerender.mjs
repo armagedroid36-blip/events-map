@@ -6586,7 +6586,15 @@ function catMonthH1(cat, path, lang, monthKey) {
 /** title: полный суффикс; если > 70 знаков — короткий («: афиша | MyPins»). */
 function catMonthTitle(cat, path, lang, monthKey) {
   const h1 = catMonthH1(cat, path, lang, monthKey);
-  if (lang === 'en') return `${h1}: what's on | MyPins`;
+  // EN: длинные h1 («Meetups & Networking in Nha Trang in January 2027») с
+  // хвостом «: what's on | MyPins» вылезали за 70 знаков — короткие варианты.
+  if (lang === 'en') {
+    const full = `${h1}: what's on | MyPins`;
+    if (catEscLen(full) <= 70) return full;
+    const short = `${h1} | MyPins`;
+    if (catEscLen(short) <= 70) return short;
+    return `${catShortName(h1, 56)} | MyPins`;
+  }
   const full = `${h1}: афиша и куда сходить | MyPins`;
   if (catEscLen(full) <= 70) return full;
   return `${h1}: афиша | MyPins`;
