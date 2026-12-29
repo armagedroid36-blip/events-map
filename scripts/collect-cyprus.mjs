@@ -1216,6 +1216,8 @@ const CN_SHELF_RU = {
   'theatre/shows': 'Спектакль',
   'culture/theatre': 'Спектакль',
   'dance/shows': 'Танцевальный спектакль',
+  'music/house': 'Музыкальный вечер (house / tech-house)',
+  'nightlife/club-nights': 'Клубный вечер',
 };
 // Координаты площадки записи Cyprus Now. Верхнеуровневые `venue_lat`/`venue_lng` в ленте
 // пусты у всех записей (27.12.2026), реальные числа лежат в `venue.lat`/`venue.lng`.
@@ -1232,6 +1234,14 @@ export function cnVenueCoords(ev) {
   const lat = pick(ev?.venue_lat, v.lat);
   const lng = pick(ev?.venue_lng, v.lng);
   return { lat, lng };
+}
+
+export function cnSummaryText(ev, title = '') {
+  const s = stripHtml(ev?.card_summary || '').trim();
+  if (!s || s.length < 20) return '';
+  const t = String(title || '').trim().toLowerCase();
+  if (t && (s.toLowerCase() === t || t.startsWith(s.toLowerCase()))) return '';
+  return s;
 }
 
 export function cnFactsDescription(ev) {
@@ -1369,7 +1379,7 @@ async function collectCyprusNow(seen, budget, websites = new Set(), venueCities 
       // снимает cleanEndTime ниже: иначе карточка печатает «20:30–19:00» / «20:00–20:00».
       const row = await buildRow({
         title,
-        description: stripHtml(ev.description || ev.excerpt || '') || cnFactsDescription(ev),
+        description: stripHtml(ev.description || ev.excerpt || '') || cnSummaryText(ev, title) || cnFactsDescription(ev),
         lang: 'en',
         start_date: start,
         end_date: cyEndDate,
