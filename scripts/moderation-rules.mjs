@@ -56,7 +56,9 @@ const TOPIC_RULES = [
     flag: 'drugs',
     verdict: 'reject',
     why: 'наркотики',
-    re: /наркотик|мефедрон|амфетамин|кокаин|марихуан|закладк|mdma|cocaine|\bmeth\b|lsd\b|psychedelic\s*substance|drugs?\s*(for\s*sale|delivery)|shrooms?\s*for\s*sale|magic\s*mushroom\s*(delivery|shop)/i,
+    // «Закладки для книг» на мастер-классе — не наркотик (кейс 04723603, 30.12):
+    // корень «закладк» ловим только вне книжного контекста.
+    re: /наркотик|мефедрон|амфетамин|кокаин|марихуан|закладк(?![\p{L}]*\s+(?:для\s+)?(?:книг|книж|блокнот|страниц|тетрад|бумаг))|mdma|cocaine|\bmeth\b|lsd\b|psychedelic\s*substance|drugs?\s*(for\s*sale|delivery)|shrooms?\s*for\s*sale|magic\s*mushroom\s*(delivery|shop)/iu,
   },
   {
     flag: 'weapons',
