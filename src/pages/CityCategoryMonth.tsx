@@ -30,12 +30,16 @@ import {
   categoryMonthTitle,
   categoryMonthWindow,
   cellFacts,
+  shortText,
+  venueOf,
 } from '../lib/categoryPages';
 import type { CellItem } from '../lib/categoryPages';
 import type { Category, EventItem } from '../lib/types';
 
 const CATMONTH_MIN_EVENTS = 3;
 const CATMONTH_LIST_LIMIT = 50;
+// длина фрагмента описания в строке списка (как в статике)
+const CATMONTH_DESC_CHARS = 240;
 
 function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
@@ -188,14 +192,28 @@ export default function CityCategoryMonth({
                 ? ev.title_en || ev.title || ev.title_ru || ''
                 : ev.title_ru || ev.title || ev.title_en || '';
             const price = priceText(ev, en);
+            // Реальные данные события в строке списка (как в статике
+            // catMonthPageHtml): площадка и фрагмент описания до 180 знаков.
+            // Порядок тот же: дата — ссылка — цена — площадка — описание.
+            const venue = venueOf(ev, lang);
+            const descText = shortText(
+              en ? ev.description_en || ev.description || '' : ev.description_ru || ev.description || '',
+              CATMONTH_DESC_CHARS,
+            );
+            const startTime = typeof ev.start_time === 'string' ? ev.start_time.slice(0, 5) : '';
             return (
               <li key={ev.id}>
-                <time dateTime={date}>{en ? enDate(date) : ruDate(date)}</time>
+                <time dateTime={date}>
+                  {en ? enDate(date) : ruDate(date)}
+                  {startTime ? `, ${startTime}` : ''}
+                </time>
                 {' — '}
                 <a href={href} className="underline">
                   {name}
                 </a>
                 {price ? ` — ${price}` : ''}
+                {venue ? ` — ${venue}` : ''}
+                {descText ? ` — ${descText}` : ''}
               </li>
             );
           })}
@@ -212,13 +230,11 @@ export default function CityCategoryMonth({
         )}
         <p className="seo-catmonth-links mt-5 text-sm">
           <a href={catHref} className="underline">
-            {en ? `All ${catName} events in ${loc}` : `${catName} ${loc}: афиша категории`}
+            {catName} {loc}
           </a>
           {' · '}
           <a href={monthHref} className="underline">
-            {en
-              ? `What is on in ${loc} in ${categoryMonthLabel(monthKey, 'en')}`
-              : `События ${loc} в ${monthText}`}
+            {en ? categoryMonthLabel(monthKey, 'en') : categoryMonthLabel(monthKey, 'ru', 'cap')}
           </a>
           {' · '}
           <a href={hubHref} className="underline">

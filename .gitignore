@@ -73,6 +73,8 @@ public/data/photos/
 # снапшот архива и профилей организаторов — генерируется сборкой (scripts/build-events-snapshot.mjs)
 public/data/archive.json
 public/data/orgs.json
+# зеркало манифеста гистерезиса cat×month (источник истины — scripts/data/catmonth-ready.json)
+public/data/catmonth-ready.json
 public/data/archive-lite.json
 public/data/archive-lite-*.json
 public/data/article-link-map.json

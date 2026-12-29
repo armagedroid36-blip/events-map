@@ -191,22 +191,28 @@ jobs:
         continue-on-error: true
         shell: bash
         run: |
-          FILE=scripts/data/event-texts.json.gz
-          if [ ! -f "$FILE" ]; then
+          # Два файла состояния сборки: кэш текстов и манифест набора
+          # «город × категория × месяц» (гистерезис: без коммита состав страниц
+          # менялся бы от сборки к сборке).
+          FILES=""
+          for f in scripts/data/event-texts.json.gz scripts/data/catmonth-ready.json; do
+            [ -f "$f" ] && FILES="$FILES $f"
+          done
+          if [ -z "$FILES" ]; then
             echo "кэша текстов нет (сборщик его не создал) — коммитить нечего"
             exit 0
           fi
-          if ! git status --porcelain -- "$FILE" | grep -q .; then
-            echo "кэш текстов без изменений ($(du -h "$FILE" | cut -f1))"
+          if ! git status --porcelain -- $FILES | grep -q .; then
+            echo "кэш текстов и состав catmonth без изменений"
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "$FILE"
-          git commit -m "cache: кэш текстов событий ($(date -u +%Y-%m-%d))"
+          git add $FILES
+          git commit -m "cache: кэш текстов и состав catmonth ($(date -u +%Y-%m-%d))"
           git pull --rebase --autostash origin main
           git push origin HEAD:main
-          echo "кэш текстов закоммичен в main ($(du -h "$FILE" | cut -f1))"
+          echo "кэш закоммичен в main: $FILES"
 
       # Гейт «архив покрывает прошлый sitemap»: каждый event-id из sitemap
       # предыдущей публикации обязан получить страницу в dist. 13.11.2026

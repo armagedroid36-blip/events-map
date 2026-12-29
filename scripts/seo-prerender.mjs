@@ -6479,6 +6479,9 @@ function categoryJsonLd(cell, lang) {
 // не успевает (декабрь 2026 в батч 1 не входит).
 const CATMONTH_MIN_EVENTS = MIN_CATEGORY_EVENTS;
 const CATMONTH_LIST_LIMIT = 50;
+/** Длина фрагмента описания события в строке списка (батч 152/153): реальные
+ *  данные снимают схожесть страниц с коротким списком (гейт 0.60 по набору). */
+const CATMONTH_DESC_CHARS = 240;
 /** Публикация батча: key `${path}|${catId}|${monthKey}` → { ru, en } */
 const CATMONTH_READY = new Map();
 
@@ -6530,6 +6533,21 @@ function textSimilarity(a, b) {
  *  (ТЗ, критерий 5: max схожесть ≤ 0.60 по всему набору). */
 const CATMONTH_TEXTS = new Map();
 const CATMONTH_SIM_LIMIT = 0.6;
+
+/** Манифест гистерезиса набора «город × категория × месяц»: ключи
+ *  path|cat|month → {ru, en, since}. Живёт в репозитории (его коммитит CI),
+ *  чтобы набор страниц не зависел от порядка обхода и дневных колебаний
+ *  данных между сборками. Нет файла/битый — набор определяем заново. */
+const CATMONTH_MANIFEST_FILE = join(ROOT, 'scripts/data/catmonth-ready.json');
+function readCatMonthManifest() {
+  try {
+    const j = JSON.parse(readFileSync(CATMONTH_MANIFEST_FILE, 'utf8'));
+    if (j && typeof j === 'object' && j.items && typeof j.items === 'object') return j;
+  } catch {
+    /* первого прогона файла нет — это норма */
+  }
+  return { generated_at: '', items: {} };
+}
 
 /** События ячейки (город × категория) в окне месяца; EN — только с EN-версией. */
 function catMonthEvents(allEvents, cityPath, catId, monthKey, lang = 'ru') {
@@ -6635,20 +6653,22 @@ function catMonthIntro(cat, path, lang, f, monthKey, list, totalCount, dates = [
   const n = f.count;
   const capFirst = (x) => (x ? x.charAt(0).toUpperCase() + x.slice(1) : x);
   const parts = [];
+  // Число событий ячейки — короткая фраза, без повторов «даты, площадки и цены»
+  // (площадки/даты дальше идут отдельными предложениями).
   if (en) {
     parts.push(
       [
-        `${catEventsWord(n, 'en')}: ${name} ${where} in ${month} — dates, venues and prices.`,
-        `What is on ${where} in ${month}: ${name}, ${catEventsWord(n, 'en')} with dates and venues.`,
-        `The ${month} ${name} listing ${where}: ${catEventsWord(n, 'en')} with times and places.`,
+        `${catEventsWord(n, 'en')} ${where} in ${month}.`,
+        `What is on ${where} in ${month}: ${name}, ${catEventsWord(n, 'en')}.`,
+        `The ${month} ${name} listing ${where}: ${catEventsWord(n, 'en')}.`,
       ][v(0)],
     );
   } else {
     parts.push(
       [
-        `${capFirst(name)} ${where} в ${month}: ${catEventsWord(n, 'ru')} с датами, площадками и ценами.`,
-        `Афиша в ${month}: ${name} ${where} — ${catEventsWord(n, 'ru')} с датами и местами.`,
-        `Что посмотреть ${where} в ${month}: ${name}, ${catEventsWord(n, 'ru')} в афише месяца.`,
+        `${capFirst(name)} ${where} в ${month}: ${catEventsWord(n, 'ru')}.`,
+        `Афиша в ${month}: ${name} ${where} — ${catEventsWord(n, 'ru')}.`,
+        `Что посмотреть ${where} в ${month}: ${name}, ${catEventsWord(n, 'ru')}.`,
       ][v(0)],
     );
   }
@@ -6659,53 +6679,41 @@ function catMonthIntro(cat, path, lang, f, monthKey, list, totalCount, dates = [
     if (en) {
       parts.push(
         same
-          ? [`All of them fall on ${d1}.`, `The date is ${d1}.`, `Every event is on ${d1}.`][v(1)]
-          : [
-              ` The first event is on ${d1}, the last on ${d2}.`,
-              ` The list runs from ${d1} to ${d2}.`,
-              ` Dates span ${d1} – ${d2}.`,
-            ][v(1)],
+          ? [` All on ${d1}.`, ` The date is ${d1}.`, ` One date: ${d1}.`][v(1)]
+          : [` From ${d1} to ${d2}.`, ` Dates span ${d1} – ${d2}.`, ` Runs ${d1} – ${d2}.`][v(1)],
       );
     } else {
       parts.push(
         same
-          ? [`Все они приходятся на ${d1}.`, `Дата — ${d1}.`, `Все события — ${d1}.`][v(1)]
-          : [
-              ` Первое событие — ${d1}, последнее — ${d2}.`,
-              ` Список охватывает период с ${d1} по ${d2}.`,
-              ` Даты — с ${d1} по ${d2}.`,
-            ][v(1)],
+          ? [` Все — ${d1}.`, ` Дата — ${d1}.`, ` Одна дата: ${d1}.`][v(1)]
+          : [` Даты — с ${d1} по ${d2}.`, ` С ${d1} по ${d2}.`, ` Период: ${d1} – ${d2}.`][v(1)],
       );
     }
   }
   if (f.venues.length) {
     parts.push(
       en
-        ? [` Venues: ${f.venues.join(', ')}.`, ` Where: ${f.venues.join(', ')}.`, ` Locations: ${f.venues.join(', ')}.`][v(2)]
-        : [` Площадки: ${f.venues.join(', ')}.`, ` Где: ${f.venues.join(', ')}.`, ` Локации: ${f.venues.join(', ')}.`][v(2)],
+        ? [` Venues: ${f.venues.join(', ')}.`, ` Where: ${f.venues.join(', ')}.`, ` Places: ${f.venues.join(', ')}.`][v(2)]
+        : [` Площадки: ${f.venues.join(', ')}.`, ` Где: ${f.venues.join(', ')}.`, ` Места: ${f.venues.join(', ')}.`][v(2)],
     );
   }
   if (f.freeCount > 0) {
     parts.push(
       en
-        ? [` ${f.freeCount} of ${n} events are free.`, ` Free entry: ${f.freeCount}.`, ` ${f.freeCount} events need no ticket.`][v(1)]
-        : [` Бесплатных: ${f.freeCount} из ${n}.`, ` Вход свободный у ${f.freeCount}.`, ` Без билета: ${f.freeCount} событий.`][v(1)],
+        ? [
+            ` Free: ${f.freeCount} of ${n}.`,
+            ` Free entry: ${f.freeCount}.`,
+            ` ${f.freeCount} ${f.freeCount === 1 ? 'event needs' : 'events need'} no ticket.`,
+          ][v(1)]
+        : [` Бесплатных: ${f.freeCount} из ${n}.`, ` Вход свободный у ${f.freeCount}.`, ` Без билета: ${catEventsWord(f.freeCount, 'ru')}.`][v(1)],
     );
   } else {
     parts.push(
       en
-        ? [' All events are ticketed — prices are on the cards.', ' Entry is by ticket; check the card for the price.', ' Tickets are required; the price is on each card.'][v(1)]
-        : [' Все события по билетам — цена в карточке.', ' Вход по билетам; цена указана в карточке.', ' Нужен билет, цена — в карточке события.'][v(1)],
+        ? [' By ticket only.', ' Ticketed entry.', ' Tickets only.'][v(1)]
+        : [' Все по билетам.', ' Вход по билетам.', ' Нужен билет.'][v(1)],
     );
   }
-  const weeks = catMonthWeeksText(dates, lang);
-  parts.push(
-    en
-      ? ` By week: 1 — ${weeks[0]}, 2 — ${weeks[1]}, 3 — ${weeks[2]}, 4 — ${weeks[3]}, 5 — ${weeks[4]}.`
-      : ` По неделям месяца: 1-я — ${weeks[0]}, 2-я — ${weeks[1]}, 3-я — ${weeks[2]}, 4-я — ${weeks[3]}, 5-я — ${weeks[4]}.`,
-  );
-  const dt = catMonthDatesText(dates, lang);
-  if (dt) parts.push(en ? ` Dates: ${dt}.` : ` Даты: ${dt}.`);
   if (totalCount > list.length) {
     parts.push(
       en
@@ -6716,9 +6724,6 @@ function catMonthIntro(cat, path, lang, f, monthKey, list, totalCount, dates = [
   return parts.join('');
 }
 
-/** FAQ месяца — свои вопросы и ответы; формулировки выбираются по семени
- *  месяца (3 варианта), чтобы страницы разных месяцев одной ячейки не
- *  совпадали дословно (difflib ≤ 0.60). ЗЕРКАЛО categoryMonthFaq (SPA). */
 function catMonthFaq(cat, path, lang, f, monthKey, dates = []) {
   const en = lang === 'en';
   const seed = catMonthSeed(path, cat.id, monthKey);
@@ -6726,94 +6731,38 @@ function catMonthFaq(cat, path, lang, f, monthKey, dates = []) {
   const name = en ? cat.name_en : cat.name_ru;
   const where = catWhere(path, lang);
   const month = monthLabel(monthKey, lang, en ? 'plain' : 'prep');
-  const dt = catMonthDatesText(dates, lang);
-  const first = dates.length ? catDay(dates[0], lang) : '';
-  const last = dates.length ? catDay(dates[dates.length - 1], lang) : '';
-  const weeks = catMonthWeeksText(dates, lang);
-  const wtext = en
-    ? `By week: 1 — ${weeks[0]}, 2 — ${weeks[1]}, 3 — ${weeks[2]}, 4 — ${weeks[3]}, 5 — ${weeks[4]}.`
-    : `По неделям месяца: 1-я — ${weeks[0]}, 2-я — ${weeks[1]}, 3-я — ${weeks[2]}, 4-я — ${weeks[3]}, 5-я — ${weeks[4]}.`;
+  const ven = f.venues.length ? f.venues.join(', ') : '';
+  // Два коротких вопроса (ТЗ 152/153): сколько событий и какие даты/площадки.
+  // FAQPage в JSON-LD строится из этого же массива.
   if (en) {
-    const q1 = [
-      `How many ${name} events are there ${where} in ${month}?`,
-      `How many ${name} events ${where} are listed for ${month}?`,
-      `What does the ${month} ${name} programme ${where} include?`,
-    ][v(0)];
-    const a1 = [
-      `${catEventsWord(f.count, 'en')} ${where} in ${month}${dt ? `: ${dt}` : ''}.`,
-      `The ${month} list has ${catEventsWord(f.count, 'en')}${dt ? `, dated ${dt}` : ''}.`,
-      `${catEventsWord(f.count, 'en')} announced${dt ? ` for ${dt}` : ''}.`,
-    ][v(1)];
-    const q2 = [
-      `When do the ${name} events happen in ${month}?`,
-      `What dates do the ${name} events fall on in ${month}?`,
-      `Which days are taken by ${name} events in ${month}?`,
-    ][v(1)];
-    const a2 = first
-      ? [
-          `The first one is on ${first}${last && last !== first ? `, the last on ${last}` : ''}. ${wtext}`,
-          `From ${first}${last && last !== first ? ` to ${last}` : ''}. ${wtext}`,
-          `Dates run ${first}${last && last !== first ? ` – ${last}` : ''}. ${wtext}`,
-        ][v(2)]
-      : 'Dates are shown on each event card.';
-    const q3 = ['Is there a free entry?', 'How many events are free?', 'Do I need to buy a ticket?'][v(2)];
-    const a3 =
-      f.freeCount > 0
-        ? [
-            `${f.freeCount} of ${f.count} events are free or donation-based.`,
-            `Free entry: ${f.freeCount} out of ${f.count}.`,
-            `${f.freeCount} events need no ticket; the rest are ticketed.`,
-          ][v(0)]
-        : [
-            `All ${f.count} events are ticketed; prices are shown on each card.`,
-            `There are no free events in ${month}: all are ticketed.`,
-            `Tickets are needed for all ${f.count} events; the price is on each card.`,
-          ][v(0)];
     return [
-      { q: q1, a: a1 },
-      { q: q2, a: a2 },
-      { q: q3, a: a3 },
+      {
+        q: [
+          `How many ${name} events ${where} in ${month}?`,
+          `How many ${name} events are listed for ${month}?`,
+          `How many ${name} events can I find ${where} in ${month}?`,
+        ][v(0)],
+        a: `${catEventsWord(f.count, 'en')}.`,
+      },
+      {
+        q: ['When and where?', 'What dates and venues?', 'Which days and places?'][v(1)],
+        a: ven ? `Venues: ${ven}.` : 'See the event cards.',
+      },
     ];
   }
-  const q1 = [
-    `Сколько событий ${name} ${where} в ${month}?`,
-    `Что в программе ${where} в ${month}: ${name}?`,
-    `Какая программа ${name} ${where} в ${month}?`,
-  ][v(0)];
-  const a1 = [
-    `${catEventsWord(f.count, 'ru')} ${where} в ${month}${dt ? `: ${dt}` : ''}.`,
-    `В ${month} ${where} — ${catEventsWord(f.count, 'ru')}${dt ? `, даты: ${dt}` : ''}.`,
-    `Анонсировано ${catEventsWord(f.count, 'ru')}${dt ? ` на ${dt}` : ''}.`,
-  ][v(1)];
-  const q2 = [
-    `Когда проходят события ${name} в ${month}?`,
-    `Какие даты у ${name} в ${month}?`,
-    `На какие числа приходятся события ${name} в ${month}?`,
-  ][v(1)];
-  const a2 = first
-    ? [
-        `Первое — ${first}${last && last !== first ? `, последнее — ${last}` : ''}. ${wtext}`,
-        `С ${first}${last && last !== first ? ` по ${last}` : ''}. ${wtext}`,
-        `Даты: ${first}${last && last !== first ? ` – ${last}` : ''}. ${wtext}`,
-      ][v(2)]
-    : 'Даты указаны в карточках событий.';
-  const q3 = ['Есть ли бесплатный вход?', 'Сколько бесплатных событий?', 'Нужно ли покупать билет?'][v(2)];
-  const a3 =
-    f.freeCount > 0
-      ? [
-          `Бесплатных или за донат: ${f.freeCount} из ${f.count}.`,
-          `Вход свободный у ${f.freeCount} из ${f.count}.`,
-          `Без билета: ${f.freeCount}; остальные — по билетам.`,
-        ][v(0)]
-      : [
-          `Все ${f.count} событий по билетам; цена указана в карточке.`,
-          `Бесплатных в ${month} нет — все события по билетам.`,
-          `На все ${f.count} событий нужен билет; цена — в карточке.`,
-        ][v(0)];
   return [
-    { q: q1, a: a1 },
-    { q: q2, a: a2 },
-    { q: q3, a: a3 },
+    {
+      q: [
+        `Сколько событий ${name} ${where} в ${month}?`,
+        `Что в программе ${where} в ${month}: ${name}?`,
+        `Какая программа ${name} ${where} в ${month}?`,
+      ][v(0)],
+      a: `${catEventsWord(f.count, 'ru')}.`,
+    },
+    {
+      q: ['Когда и где?', 'Какие даты и площадки?', 'На какие числа и куда идти?'][v(1)],
+      a: ven ? `Площадки: ${ven}.` : 'Подробности — в карточках событий.',
+    },
   ];
 }
 
@@ -6867,14 +6816,27 @@ function catMonthPageHtml({ cityPath, cat, lang, monthKey, items, total }) {
     if (price != null && price > 0) priceText = currency ? `${price} ${currency}` : String(price);
     else if (Boolean(ev.donation)) priceText = en ? 'Donation' : 'Донат';
     else if (price === 0) priceText = en ? 'Free' : 'Бесплатно';
+    // Реальные данные события в строке списка (ТЗ 152/153): площадка и
+    // фрагмент описания (до 180 знаков) — уникальность страницы держится на
+    // данных, а не на шаблоне. ЗЕРКАЛО CityCategoryMonth.tsx (тот же порядок:
+    // дата — ссылка — цена — площадка — описание).
+    const descText = catShortText(
+      en ? ev.description_en || ev.description || '' : ev.description_ru || ev.description || '',
+      CATMONTH_DESC_CHARS,
+    );
+    const venue = catVenueOf(ev, lang);
+    // Время начала (ЧЧ:ММ) — в той же <time>, что и дата: строка «5 января
+    // 2027, 20:00 — Название — …» (ЗЕРКАЛО CityCategoryMonth.tsx).
+    const startTime = typeof ev.start_time === 'string' ? ev.start_time.slice(0, 5) : '';
     const parts = [];
     if (date) {
-      parts.push(
-        `<time datetime="${esc(date)}">${esc(en ? enDate(date) : ruDate(date))}</time>`,
-      );
+      const dateText = `${en ? enDate(date) : ruDate(date)}${startTime ? `, ${startTime}` : ''}`;
+      parts.push(`<time datetime="${esc(date)}">${esc(dateText)}</time>`);
     }
     if (name) parts.push(`<a href="${esc(href)}">${esc(name)}</a>`);
     if (priceText) parts.push(`<span>${esc(priceText)}</span>`);
+    if (venue) parts.push(`<span>${esc(venue)}</span>`);
+    if (descText) parts.push(`<span class="seo-catmonth-desc">${esc(descText)}</span>`);
     return `    <li>${parts.join(' — ')}</li>`;
   });
   const lines = [
@@ -6882,9 +6844,6 @@ function catMonthPageHtml({ cityPath, cat, lang, monthKey, items, total }) {
     crumbNavHtml(crumbChain, en ? 'Breadcrumbs' : 'Хлебные крошки'),
     `  <h1>${esc(catMonthH1(cat, cityPath, lang, monthKey))}</h1>`,
     `  <p>${esc(catMonthIntro(cat, cityPath, lang, f, monthKey, list, totalCount, cmDates))}</p>`,
-    `  <p class="seo-updated">${en ? 'Data updated' : 'Данные обновлены'}: <time datetime="${TODAY_ISO}">${esc(
-      en ? enDate(TODAY_ISO) : ruDate(TODAY_ISO),
-    )}</time></p>`,
     introOpenButtonHtml(DATE_OPEN_TEXT[en ? 'en' : 'ru']),
     `  <h2>${esc(en ? `Events: ${catName}, ${monthText}` : `События: ${catName} в ${monthText}`)}</h2>`,
     '  <ul>',
@@ -6902,9 +6861,9 @@ function catMonthPageHtml({ cityPath, cat, lang, monthKey, items, total }) {
   }
   lines.push(
     `  <p class="seo-catmonth-links"><a href="${esc(catHref)}">${esc(
-      en ? `All ${catName} events in ${loc}` : `${catName} ${loc}: афиша категории`,
+      `${catName} ${loc}`,
     )}</a> · <a href="${esc(`${en ? '/en' : ''}/${cityPath}/${monthKey}/`)}">${esc(
-      en ? `What is on in ${loc} in ${monthLabel(monthKey, 'en')}` : `События ${loc} в ${monthText}`,
+      en ? monthLabel(monthKey, 'en') : monthLabel(monthKey, 'ru', 'cap'),
     )}</a> · <a href="${esc(hubHref)}">${esc(
       en ? `All events in ${loc}` : `Все события ${loc}`,
     )}</a></p>`,
@@ -8775,15 +8734,33 @@ async function main() {
   // Результат (CATMONTH_READY) используют и запись страниц, и блоки ссылок на
   // месячных/категорийных/хабе — ссылок на 404 не бывает.
   const catMonthSkipped = [];
+  const catMonthGateSkipped = [];
+  let catMonthNewPages = 0;
+  let catMonthKeptPages = 0;
+  const cmSimMax = { ru: 0, en: 0 };
+
+  // ГИСТЕРЕЗИС (стабильность набора, ТЗ 152/153): страница, опубликованная в
+  // этом месяце, остаётся, пока у ячейки ≥3 активных события (для EN — ≥3
+  // EN-событий) и месяц не прошёл. Манифест — scripts/data/catmonth-ready.json
+  // (коммитит CI) + зеркало public/data/catmonth-ready.json. Новые ячейки
+  // допускаются только через гейт 0.60. Первый прогон — с чистым манифестом.
+  const cmPrev = (readCatMonthManifest().items) || {};
+  const cmMonthAlive = (mk) => {
+    const w = monthWindow(mk);
+    return Boolean(w) && String(w.end) >= TODAY_ISO;
+  };
+
   for (const c of CITY_PAGES) {
     for (const cat of categories) {
       if (!cat || typeof cat.id !== 'string' || !cat.id) continue;
       for (const mk of catMonthKeys()) {
         const itemsRu = catMonthEvents(events, c.path, cat.id, mk, 'ru');
         if (itemsRu.length < CATMONTH_MIN_EVENTS) continue;
+        const cmKey = catMonthKeyOf(c.path, cat.id, mk);
+        const prevFlags = cmPrev[cmKey] || {};
+        const alive = cmMonthAlive(mk);
         // ключ гейта — язык: новая страница сравнивается со ВСЕМИ уже принятыми
         // в этой сборке страницами класса того же языка (max ≤ 0.60)
-        const gateRuKey = 'ru';
         const blockRu = catMonthPageHtml({
           cityPath: c.path,
           cat,
@@ -8795,28 +8772,32 @@ async function main() {
         const textRu = seoBlockText(blockRu.html);
         let worstRu = 0;
         let worstPeerRu = '';
-        for (const peer of CATMONTH_TEXTS.get(gateRuKey) || []) {
+        for (const peer of CATMONTH_TEXTS.get('ru') || []) {
           const sim = textSimilarity(textRu, peer.text);
           if (sim > worstRu) {
             worstRu = sim;
-            worstPeerRu = peer.monthKey;
+            worstPeerRu = peer.key;
           }
         }
-        if (worstRu > CATMONTH_SIM_LIMIT) {
+        const keepRu = Boolean(prevFlags.ru) && alive;
+        if (!keepRu && worstRu > CATMONTH_SIM_LIMIT) {
           catMonthSkipped.push(`${c.path}/${cat.id}/${mk} RU ${worstRu.toFixed(3)} vs ${worstPeerRu}`);
+          catMonthGateSkipped.push({ key: cmKey, lang: 'ru', worst: Number(worstRu.toFixed(3)), peer: worstPeerRu });
           console.log(
             `  «категория × месяц»: ${c.path}/${cat.id}/${mk} RU пропущена — схожесть ${worstRu.toFixed(3)} > ${CATMONTH_SIM_LIMIT} с ${worstPeerRu}`,
           );
           continue;
         }
+        if (worstRu > cmSimMax.ru) cmSimMax.ru = worstRu;
         const ready = { ru: true, en: false };
-        CATMONTH_READY.set(catMonthKeyOf(c.path, cat.id, mk), ready);
-        if (!CATMONTH_TEXTS.has(gateRuKey)) CATMONTH_TEXTS.set(gateRuKey, []);
-        CATMONTH_TEXTS.get(gateRuKey).push({ monthKey: mk, text: textRu });
+        CATMONTH_READY.set(cmKey, ready);
+        if (!CATMONTH_TEXTS.has('ru')) CATMONTH_TEXTS.set('ru', []);
+        CATMONTH_TEXTS.get('ru').push({ key: cmKey, monthKey: mk, text: textRu });
+        if (keepRu) catMonthKeptPages += 1;
+        else catMonthNewPages += 1;
 
         const itemsEn = catMonthEvents(events, c.path, cat.id, mk, 'en');
         if (itemsEn.length >= CATMONTH_MIN_EVENTS) {
-          const gateEnKey = 'en';
           const blockEn = catMonthPageHtml({
             cityPath: c.path,
             cat,
@@ -8828,22 +8809,27 @@ async function main() {
           const textEn = seoBlockText(blockEn.html);
           let worstEn = 0;
           let worstPeerEn = '';
-          for (const peer of CATMONTH_TEXTS.get(gateEnKey) || []) {
+          for (const peer of CATMONTH_TEXTS.get('en') || []) {
             const sim = textSimilarity(textEn, peer.text);
             if (sim > worstEn) {
               worstEn = sim;
-              worstPeerEn = peer.monthKey;
+              worstPeerEn = peer.key;
             }
           }
-          if (worstEn > CATMONTH_SIM_LIMIT) {
+          const keepEn = Boolean(prevFlags.en) && alive;
+          if (!keepEn && worstEn > CATMONTH_SIM_LIMIT) {
             catMonthSkipped.push(`en/${c.path}/${cat.id}/${mk} ${worstEn.toFixed(3)} vs ${worstPeerEn}`);
+            catMonthGateSkipped.push({ key: cmKey, lang: 'en', worst: Number(worstEn.toFixed(3)), peer: worstPeerEn });
             console.log(
               `  «категория × месяц»: en/${c.path}/${cat.id}/${mk} пропущена — схожесть ${worstEn.toFixed(3)} > ${CATMONTH_SIM_LIMIT} с ${worstPeerEn}`,
             );
           } else {
+            if (worstEn > cmSimMax.en) cmSimMax.en = worstEn;
             ready.en = true;
-            if (!CATMONTH_TEXTS.has(gateEnKey)) CATMONTH_TEXTS.set(gateEnKey, []);
-            CATMONTH_TEXTS.get(gateEnKey).push({ monthKey: mk, text: textEn });
+            if (!CATMONTH_TEXTS.has('en')) CATMONTH_TEXTS.set('en', []);
+            CATMONTH_TEXTS.get('en').push({ key: cmKey, monthKey: mk, text: textEn });
+            if (keepEn) catMonthKeptPages += 1;
+            else catMonthNewPages += 1;
           }
         }
       }
@@ -8854,11 +8840,51 @@ async function main() {
       `  «категория × месяц»: пропущено по уникальности (> ${CATMONTH_SIM_LIMIT}) ${catMonthSkipped.length}: ${catMonthSkipped.join('; ')}`,
     );
   }
-  console.log(
-    `  «город × категория × месяц» (${catMonthKeys().join(', ')}): ${CATMONTH_READY.size} ячеек, страниц ${
-      [...CATMONTH_READY.values()].filter((v) => v.ru).length + [...CATMONTH_READY.values()].filter((v) => v.en).length
-    }`,
-  );
+  {
+    const publishedPages =
+      [...CATMONTH_READY.values()].filter((v) => v.ru).length +
+      [...CATMONTH_READY.values()].filter((v) => v.en).length;
+    console.log(
+      `  «город × категория × месяц» (${catMonthKeys().join(', ')}): ${CATMONTH_READY.size} ячеек, страниц ${publishedPages} (новых по гейту ${catMonthNewPages}, по гистерезису ${catMonthKeptPages}); max схожесть RU ${cmSimMax.ru.toFixed(3)}, EN ${cmSimMax.en.toFixed(3)}`,
+    );
+    // Манифест гистерезиса: только записанные ячейки и только непрошедшие месяцы
+    // (иначе набор «залипал» бы на снятых страницах).
+    try {
+      const items = {};
+      for (const [key, flags] of CATMONTH_READY) {
+        const mk = key.split('|')[2];
+        const w = monthWindow(mk);
+        if (!w || String(w.end) < TODAY_ISO) continue;
+        const prevCell = cmPrev[key] || {};
+        items[key] = { ru: Boolean(flags.ru), en: Boolean(flags.en), since: prevCell.since || TODAY_ISO };
+      }
+      const manifestJson = JSON.stringify({ generated_at: BUILD_NOW_ISO, items }, null, 1);
+      writeFileSync(CATMONTH_MANIFEST_FILE, manifestJson);
+      mkdirSync(join(ROOT, 'public/data'), { recursive: true });
+      writeFileSync(join(ROOT, 'public/data/catmonth-ready.json'), manifestJson);
+      mkdirSync(join(DIST, 'data'), { recursive: true });
+      writeFileSync(join(DIST, 'data/catmonth-ready.json'), manifestJson);
+
+      // Отчёт гейта публикуется с сайтом: приёмка не зависит от логов сборки.
+      const published = [];
+      for (const [key, flags] of CATMONTH_READY) {
+        if (flags.ru) published.push(`${key}|ru`);
+        if (flags.en) published.push(`${key}|en`);
+      }
+      const report = {
+        generated_at: BUILD_NOW_ISO,
+        published,
+        skipped: catMonthGateSkipped,
+        maxSimilarity: { ru: Number(cmSimMax.ru.toFixed(3)), en: Number(cmSimMax.en.toFixed(3)) },
+        cells: CATMONTH_READY.size,
+        new: catMonthNewPages,
+        kept: catMonthKeptPages,
+      };
+      writeFileSync(join(DIST, 'data/catmonth-gate.json'), JSON.stringify(report, null, 1));
+    } catch (err) {
+      console.warn(`[catmonth] манифест/отчёт не записаны: ${err.message}`);
+    }
+  }
   // Снимок состава месяцев ДЛЯ SPA-блока «Другие месяцы»: ровно те ключи, для
   // которых эта сборка записала страницы (RU — MONTH_READY, EN — те же ключи
   // после EN-гейта, как в monthSiblingKeys). SPA не должен считать горизонт от
@@ -11350,7 +11376,7 @@ async function main() {
   console.log(`SEO: article-link: переписано ссылок на события: ${articleLinkRewrites.length}`);
 }
 
-export { isFactsPlaceholder, eventDescriptionRu, eventDescriptionEn, monthPageHtml, orgProfileHasEvents, eventJsonLd };
+export { isFactsPlaceholder, eventDescriptionRu, eventDescriptionEn, monthPageHtml, orgProfileHasEvents, eventJsonLd, catMonthPageHtml, catMonthEvents, catMonthKeys, catCellFacts, catShortText, catMonthSeed, catMonthH1, catMonthTitle, catMonthDescription, catVenueOf, seoBlockText, textSimilarity };
 
 // SEO_NO_RUN=1 — импорт модуля ради юнит-проверки функций без сборки страниц
 if (!process.env.SEO_NO_RUN) {

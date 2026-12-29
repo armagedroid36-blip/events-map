@@ -481,7 +481,7 @@ const CYRILLIC_OR_LATIN = /[A-Za-z\u0400-\u04FF]/;
  * 4–28 знаков, без цифр/координат/«:»/скобок и служебных слов. Пусто →
  * площадка не определяется. На EN-странице строка с кириллицей не годится:
  * русское название площадки/района в видимый текст EN-страницы не попадает. */
-function venueOf(ev: EventItem, lang: 'ru' | 'en'): string {
+export function venueOf(ev: EventItem, lang: 'ru' | 'en'): string {
   const raw = String(ev.address ?? '').split(',')[0]?.trim() ?? '';
   if (!raw) return '';
   if (lang === 'en' && CYRILLIC_RE.test(raw)) return '';
@@ -559,7 +559,7 @@ export interface CellFacts {
 }
 
 /** Фрагмент описания для текста блока: без HTML и переносов, обрезка по слову */
-function shortText(text: string | null | undefined, max = 150): string {
+export function shortText(text: string | null | undefined, max = 150): string {
   const clean = String(text ?? '')
     .replace(/<[^>]*>/g, ' ')
     .replace(/&nbsp;/gi, ' ')
@@ -1171,7 +1171,7 @@ export function categoryMonthIntro(
   monthKey: string,
   listLength: number,
   totalCount: number,
-  dates: string[] = [],
+  _dates: string[] = [],
 ): string {
   const en = lang === 'en';
   const seed = monthSeed(path, cat.id, monthKey);
@@ -1182,20 +1182,22 @@ export function categoryMonthIntro(
   const n = f.count;
   const capFirst = (x: string) => (x ? x.charAt(0).toUpperCase() + x.slice(1) : x);
   const parts: string[] = [];
+  // Число событий ячейки — короткая фраза, без повторов «даты, площадки и цены»
+  // (площадки/даты дальше идут отдельными предложениями). ЗЕРКАЛО catMonthIntro.
   if (en) {
     parts.push(
       [
-        `${eventsWord(n, 'en')}: ${name} ${where} in ${month} — dates, venues and prices.`,
-        `What is on ${where} in ${month}: ${name}, ${eventsWord(n, 'en')} with dates and venues.`,
-        `The ${month} ${name} listing ${where}: ${eventsWord(n, 'en')} with times and places.`,
+        `${eventsWord(n, 'en')} ${where} in ${month}.`,
+        `What is on ${where} in ${month}: ${name}, ${eventsWord(n, 'en')}.`,
+        `The ${month} ${name} listing ${where}: ${eventsWord(n, 'en')}.`,
       ][v(0)],
     );
   } else {
     parts.push(
       [
-        `${capFirst(name)} ${where} в ${month}: ${eventsWord(n, 'ru')} с датами, площадками и ценами.`,
-        `Афиша в ${month}: ${name} ${where} — ${eventsWord(n, 'ru')} с датами и местами.`,
-        `Что посмотреть ${where} в ${month}: ${name}, ${eventsWord(n, 'ru')} в афише месяца.`,
+        `${capFirst(name)} ${where} в ${month}: ${eventsWord(n, 'ru')}.`,
+        `Афиша в ${month}: ${name} ${where} — ${eventsWord(n, 'ru')}.`,
+        `Что посмотреть ${where} в ${month}: ${name}, ${eventsWord(n, 'ru')}.`,
       ][v(0)],
     );
   }
@@ -1206,53 +1208,41 @@ export function categoryMonthIntro(
     if (en) {
       parts.push(
         same
-          ? [`All of them fall on ${d1}.`, `The date is ${d1}.`, `Every event is on ${d1}.`][v(1)]
-          : [
-              ` The first event is on ${d1}, the last on ${d2}.`,
-              ` The list runs from ${d1} to ${d2}.`,
-              ` Dates span ${d1} – ${d2}.`,
-            ][v(1)],
+          ? [` All on ${d1}.`, ` The date is ${d1}.`, ` One date: ${d1}.`][v(1)]
+          : [` From ${d1} to ${d2}.`, ` Dates span ${d1} – ${d2}.`, ` Runs ${d1} – ${d2}.`][v(1)],
       );
     } else {
       parts.push(
         same
-          ? [`Все они приходятся на ${d1}.`, `Дата — ${d1}.`, `Все события — ${d1}.`][v(1)]
-          : [
-              ` Первое событие — ${d1}, последнее — ${d2}.`,
-              ` Список охватывает период с ${d1} по ${d2}.`,
-              ` Даты — с ${d1} по ${d2}.`,
-            ][v(1)],
+          ? [` Все — ${d1}.`, ` Дата — ${d1}.`, ` Одна дата: ${d1}.`][v(1)]
+          : [` Даты — с ${d1} по ${d2}.`, ` С ${d1} по ${d2}.`, ` Период: ${d1} – ${d2}.`][v(1)],
       );
     }
   }
   if (f.venues.length) {
     parts.push(
       en
-        ? [` Venues: ${f.venues.join(', ')}.`, ` Where: ${f.venues.join(', ')}.`, ` Locations: ${f.venues.join(', ')}.`][v(2)]
-        : [` Площадки: ${f.venues.join(', ')}.`, ` Где: ${f.venues.join(', ')}.`, ` Локации: ${f.venues.join(', ')}.`][v(2)],
+        ? [` Venues: ${f.venues.join(', ')}.`, ` Where: ${f.venues.join(', ')}.`, ` Places: ${f.venues.join(', ')}.`][v(2)]
+        : [` Площадки: ${f.venues.join(', ')}.`, ` Где: ${f.venues.join(', ')}.`, ` Места: ${f.venues.join(', ')}.`][v(2)],
     );
   }
   if (f.freeCount > 0) {
     parts.push(
       en
-        ? [` ${f.freeCount} of ${n} events are free.`, ` Free entry: ${f.freeCount}.`, ` ${f.freeCount} events need no ticket.`][v(1)]
-        : [` Бесплатных: ${f.freeCount} из ${n}.`, ` Вход свободный у ${f.freeCount}.`, ` Без билета: ${f.freeCount} событий.`][v(1)],
+        ? [
+            ` Free: ${f.freeCount} of ${n}.`,
+            ` Free entry: ${f.freeCount}.`,
+            ` ${f.freeCount} ${f.freeCount === 1 ? 'event needs' : 'events need'} no ticket.`,
+          ][v(1)]
+        : [` Бесплатных: ${f.freeCount} из ${n}.`, ` Вход свободный у ${f.freeCount}.`, ` Без билета: ${eventsWord(f.freeCount, 'ru')}.`][v(1)],
     );
   } else {
     parts.push(
       en
-        ? [' All events are ticketed — prices are on the cards.', ' Entry is by ticket; check the card for the price.', ' Tickets are required; the price is on each card.'][v(1)]
-        : [' Все события по билетам — цена в карточке.', ' Вход по билетам; цена указана в карточке.', ' Нужен билет, цена — в карточке события.'][v(1)],
+        ? [' By ticket only.', ' Ticketed entry.', ' Tickets only.'][v(1)]
+        : [' Все по билетам.', ' Вход по билетам.', ' Нужен билет.'][v(1)],
     );
   }
-  const weeks = categoryMonthWeeks(dates);
-  parts.push(
-    en
-      ? ` By week: 1 — ${weeks[0]}, 2 — ${weeks[1]}, 3 — ${weeks[2]}, 4 — ${weeks[3]}, 5 — ${weeks[4]}.`
-      : ` По неделям месяца: 1-я — ${weeks[0]}, 2-я — ${weeks[1]}, 3-я — ${weeks[2]}, 4-я — ${weeks[3]}, 5-я — ${weeks[4]}.`,
-  );
-  const dt = categoryMonthDatesText(dates, lang);
-  if (dt) parts.push(en ? ` Dates: ${dt}.` : ` Даты: ${dt}.`);
   if (totalCount > listLength) {
     parts.push(
       en
@@ -1272,7 +1262,7 @@ export function categoryMonthFaq(
   lang: 'ru' | 'en',
   f: CellFacts,
   monthKey: string,
-  dates: string[] = [],
+  _dates: string[] = [],
 ): { q: string; a: string }[] {
   const en = lang === 'en';
   const seed = monthSeed(path, cat.id, monthKey);
@@ -1280,93 +1270,36 @@ export function categoryMonthFaq(
   const name = en ? cat.name_en : cat.name_ru;
   const where = categoryWhere(path, lang);
   const month = categoryMonthLabel(monthKey, lang, en ? 'plain' : 'prep');
-  const dt = categoryMonthDatesText(dates, lang);
-  const first = dates.length ? day(dates[0], lang) : '';
-  const last = dates.length ? day(dates[dates.length - 1], lang) : '';
-  const weeks = categoryMonthWeeks(dates);
-  const wtext = en
-    ? `By week: 1 — ${weeks[0]}, 2 — ${weeks[1]}, 3 — ${weeks[2]}, 4 — ${weeks[3]}, 5 — ${weeks[4]}.`
-    : `По неделям месяца: 1-я — ${weeks[0]}, 2-я — ${weeks[1]}, 3-я — ${weeks[2]}, 4-я — ${weeks[3]}, 5-я — ${weeks[4]}.`;
+  const ven = f.venues.length ? f.venues.join(', ') : '';
+  // Два коротких вопроса (ЗЕРКАЛО catMonthFaq): сколько событий и даты/площадки.
   if (en) {
-    const q1 = [
-      `How many ${name} events are there ${where} in ${month}?`,
-      `How many ${name} events ${where} are listed for ${month}?`,
-      `What does the ${month} ${name} programme ${where} include?`,
-    ][v(0)];
-    const a1 = [
-      `${eventsWord(f.count, 'en')} ${where} in ${month}${dt ? `: ${dt}` : ''}.`,
-      `The ${month} list has ${eventsWord(f.count, 'en')}${dt ? `, dated ${dt}` : ''}.`,
-      `${eventsWord(f.count, 'en')} announced${dt ? ` for ${dt}` : ''}.`,
-    ][v(1)];
-    const q2 = [
-      `When do the ${name} events happen in ${month}?`,
-      `What dates do the ${name} events fall on in ${month}?`,
-      `Which days are taken by ${name} events in ${month}?`,
-    ][v(1)];
-    const a2 = first
-      ? [
-          `The first one is on ${first}${last && last !== first ? `, the last on ${last}` : ''}. ${wtext}`,
-          `From ${first}${last && last !== first ? ` to ${last}` : ''}. ${wtext}`,
-          `Dates run ${first}${last && last !== first ? ` – ${last}` : ''}. ${wtext}`,
-        ][v(2)]
-      : 'Dates are shown on each event card.';
-    const q3 = ['Is there a free entry?', 'How many events are free?', 'Do I need to buy a ticket?'][v(2)];
-    const a3 =
-      f.freeCount > 0
-        ? [
-            `${f.freeCount} of ${f.count} events are free or donation-based.`,
-            `Free entry: ${f.freeCount} out of ${f.count}.`,
-            `${f.freeCount} events need no ticket; the rest are ticketed.`,
-          ][v(0)]
-        : [
-            `All ${f.count} events are ticketed; prices are shown on each card.`,
-            `There are no free events in ${month}: all are ticketed.`,
-            `Tickets are needed for all ${f.count} events; the price is on each card.`,
-          ][v(0)];
     return [
-      { q: q1, a: a1 },
-      { q: q2, a: a2 },
-      { q: q3, a: a3 },
+      {
+        q: [
+          `How many ${name} events ${where} in ${month}?`,
+          `How many ${name} events are listed for ${month}?`,
+          `How many ${name} events can I find ${where} in ${month}?`,
+        ][v(0)],
+        a: `${eventsWord(f.count, 'en')}.`,
+      },
+      {
+        q: ['When and where?', 'What dates and venues?', 'Which days and places?'][v(1)],
+        a: ven ? `Venues: ${ven}.` : 'See the event cards.',
+      },
     ];
   }
-  const q1 = [
-    `Сколько событий ${name} ${where} в ${month}?`,
-    `Что в программе ${where} в ${month}: ${name}?`,
-    `Какая программа ${name} ${where} в ${month}?`,
-  ][v(0)];
-  const a1 = [
-    `${eventsWord(f.count, 'ru')} ${where} в ${month}${dt ? `: ${dt}` : ''}.`,
-    `В ${month} ${where} — ${eventsWord(f.count, 'ru')}${dt ? `, даты: ${dt}` : ''}.`,
-    `Анонсировано ${eventsWord(f.count, 'ru')}${dt ? ` на ${dt}` : ''}.`,
-  ][v(1)];
-  const q2 = [
-    `Когда проходят события ${name} в ${month}?`,
-    `Какие даты у ${name} в ${month}?`,
-    `На какие числа приходятся события ${name} в ${month}?`,
-  ][v(1)];
-  const a2 = first
-    ? [
-        `Первое — ${first}${last && last !== first ? `, последнее — ${last}` : ''}. ${wtext}`,
-        `С ${first}${last && last !== first ? ` по ${last}` : ''}. ${wtext}`,
-        `Даты: ${first}${last && last !== first ? ` – ${last}` : ''}. ${wtext}`,
-      ][v(2)]
-    : 'Даты указаны в карточках событий.';
-  const q3 = ['Есть ли бесплатный вход?', 'Сколько бесплатных событий?', 'Нужно ли покупать билет?'][v(2)];
-  const a3 =
-    f.freeCount > 0
-      ? [
-          `Бесплатных или за донат: ${f.freeCount} из ${f.count}.`,
-          `Вход свободный у ${f.freeCount} из ${f.count}.`,
-          `Без билета: ${f.freeCount}; остальные — по билетам.`,
-        ][v(0)]
-      : [
-          `Все ${f.count} событий по билетам; цена указана в карточке.`,
-          `Бесплатных в ${month} нет — все события по билетам.`,
-          `На все ${f.count} событий нужен билет; цена — в карточке.`,
-        ][v(0)];
   return [
-    { q: q1, a: a1 },
-    { q: q2, a: a2 },
-    { q: q3, a: a3 },
+    {
+      q: [
+        `Сколько событий ${name} ${where} в ${month}?`,
+        `Что в программе ${where} в ${month}: ${name}?`,
+        `Какая программа ${name} ${where} в ${month}?`,
+      ][v(0)],
+      a: `${eventsWord(f.count, 'ru')}.`,
+    },
+    {
+      q: ['Когда и где?', 'Какие даты и площадки?', 'На какие числа и куда идти?'][v(1)],
+      a: ven ? `Площадки: ${ven}.` : 'Подробности — в карточках событий.',
+    },
   ];
 }
