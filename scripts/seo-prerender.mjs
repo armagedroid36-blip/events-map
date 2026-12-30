@@ -7547,15 +7547,6 @@ function monthPageHtml({ cityPath, monthKey, lang, list, cells, catById, total, 
     ...rows,
     '  </ul>',
   ];
-  // «Главное о месяце» — для небольших ячеек (≤ CATMONTH_GLANCE_MAX событий):
-  // в них список короткий, абзац с фактами месяца даёт странице объём и
-  // уникальность (ТЗ 156, п.2).
-  if (items.length <= CATMONTH_GLANCE_MAX) {
-    lines.push(
-      `  <h2>${esc(en ? `${monthLabel(monthKey, 'en')} at a glance` : `Главное о ${monthLabel(monthKey, 'ru', 'prep')}`)}</h2>`,
-      `  <p class="seo-catmonth-glance">${esc(catMonthGlance(lang, monthKey, items, f, cityPath, cat.id))}</p>`,
-    );
-  }
   if (truncated) {
     lines.push(
       `  <p class="seo-month-more">${
@@ -7940,15 +7931,6 @@ function weekPageHtml({ cityPath, lang, full, cells, catById }) {
     ...rows,
     '  </ul>',
   ];
-  // «Главное о месяце» — для небольших ячеек (≤ CATMONTH_GLANCE_MAX событий):
-  // в них список короткий, абзац с фактами месяца даёт странице объём и
-  // уникальность (ТЗ 156, п.2).
-  if (items.length <= CATMONTH_GLANCE_MAX) {
-    lines.push(
-      `  <h2>${esc(en ? `${monthLabel(monthKey, 'en')} at a glance` : `Главное о ${monthLabel(monthKey, 'ru', 'prep')}`)}</h2>`,
-      `  <p class="seo-catmonth-glance">${esc(catMonthGlance(lang, monthKey, items, f, cityPath, cat.id))}</p>`,
-    );
-  }
   if (truncated) {
     lines.push(
       `  <p class="seo-week-more">${
