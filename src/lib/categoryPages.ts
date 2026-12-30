@@ -1259,7 +1259,7 @@ export function monthGlance(
   // совпадают разве что в одном предложении из семи, а у jan/feb одной
   // ячейки формулировки разные во всех (гейт 0.60 в обе стороны).
   const cellHash = monthSeed(path, catId, '');
-  const vsel = (k: number) => ((cellHash >>> (k * 3)) + mIdx) % 3;
+  const vsel = (k: number) => ((cellHash >>> (k * 3)) + mIdx) % 4;
   const dates = items.map((it) => it.date).filter(Boolean).sort();
   const first = dates[0] || '';
   const last = dates[dates.length - 1] || '';
@@ -1274,38 +1274,41 @@ export function monthGlance(
   const wk = (i: number) => `${weeks[i]}${weekDates[i].length ? ` (${weekDates[i].join(', ')})` : ''}`;
   const S: Record<string, string | undefined> = {};
   if (en) {
-    S.count = [`Events: ${n}.`, `${n} events in the month.`, `Total: ${n} events.`][vsel(1)];
+    S.count = [`Events: ${n}.`, `${n} events in the month.`, `Total: ${n} events.`, `The month has ${n} events.`][vsel(1)];
     if (first) {
       S.dates =
         first === last
-          ? [`Date: ${day(first, 'en')}.`, `Only date: ${day(first, 'en')}.`, `It all happens on ${day(first, 'en')}.`][vsel(2)]
-          : [`Dates: ${day(first, 'en')} – ${day(last, 'en')}.`, `Runs from ${day(first, 'en')} to ${day(last, 'en')}.`, `From ${day(first, 'en')} until ${day(last, 'en')}.`][vsel(2)];
+          ? [`Date: ${day(first, 'en')}.`, `Only date: ${day(first, 'en')}.`, `It all happens on ${day(first, 'en')}.`, `Single date: ${day(first, 'en')}.`][vsel(2)]
+          : [`Dates: ${day(first, 'en')} – ${day(last, 'en')}.`, `Runs from ${day(first, 'en')} to ${day(last, 'en')}.`, `From ${day(first, 'en')} until ${day(last, 'en')}.`, `The window is ${day(first, 'en')} – ${day(last, 'en')}.`][vsel(2)];
     }
-    if (f.venues.length) S.venues = [`Venues: ${f.venues.join(', ')}.`, `Where: ${f.venues.join(', ')}.`, `Places: ${f.venues.join(', ')}.`][vsel(3)];
-    S.free = [`Free: ${f.freeCount}, ticketed: ${n - f.freeCount}.`, `Free entry: ${f.freeCount}; paid: ${n - f.freeCount}.`, `Prices: ${f.freeCount} free, ${n - f.freeCount} ticketed.`][vsel(4)];
+    if (f.venues.length) S.venues = [`Venues: ${f.venues.join(', ')}.`, `Where: ${f.venues.join(', ')}.`, `Places: ${f.venues.join(', ')}.`, `Happening at: ${f.venues.join(', ')}.`][vsel(3)];
+    S.free = [`Free: ${f.freeCount}, ticketed: ${n - f.freeCount}.`, `Free entry: ${f.freeCount}; paid: ${n - f.freeCount}.`, `Prices: ${f.freeCount} free, ${n - f.freeCount} ticketed.`, `No charge for ${f.freeCount}; ${n - f.freeCount} ticketed.`][vsel(4)];
     S.weeks = [
       `By week: ${[0, 1, 2, 3, 4].map((i) => `${i + 1} — ${wk(i)}`).join(', ')}.`,
       `Week by week: ${[0, 1, 2, 3, 4].map((i) => `week ${i + 1} — ${wk(i)}`).join(', ')}.`,
       `Per week: ${[0, 1, 2, 3, 4].map((i) => `${i + 1}/5 — ${wk(i)}`).join(', ')}.`,
+      `Weekly spread: ${[0, 1, 2, 3, 4].map((i) => `${i + 1} — ${wk(i)}`).join(', ')}.`,
     ][vsel(5)];
   } else {
-    S.count = [`Событий: ${n}.`, `Всего ${eventsWord(n, 'ru')}.`, `В месяце ${eventsWord(n, 'ru')}.`][vsel(1)];
+    S.count = [`Событий: ${n}.`, `Всего ${eventsWord(n, 'ru')}.`, `В месяце ${eventsWord(n, 'ru')}.`, `Насчитали ${eventsWord(n, 'ru')}.`][vsel(1)];
     if (first) {
       S.dates =
         first === last
-          ? [`Дата: ${day(first, 'ru')}.`, `Единственная дата: ${day(first, 'ru')}.`, `Всё проходит ${day(first, 'ru')}.`][vsel(2)]
-          : [`Период: ${day(first, 'ru')} – ${day(last, 'ru')}.`, `Даты: с ${day(first, 'ru')} по ${day(last, 'ru')}.`, `С ${day(first, 'ru')} до ${day(last, 'ru')}.`][vsel(2)];
+          ? [`Дата: ${day(first, 'ru')}.`, `Единственная дата: ${day(first, 'ru')}.`, `Всё проходит ${day(first, 'ru')}.`, `Одна дата: ${day(first, 'ru')}.`][vsel(2)]
+          : [`Период: ${day(first, 'ru')} – ${day(last, 'ru')}.`, `Даты: с ${day(first, 'ru')} по ${day(last, 'ru')}.`, `С ${day(first, 'ru')} до ${day(last, 'ru')}.`, `Длится с ${day(first, 'ru')} по ${day(last, 'ru')}.`][vsel(2)];
     }
-    if (f.venues.length) S.venues = [`Площадки: ${f.venues.join(', ')}.`, `Где: ${f.venues.join(', ')}.`, `Локации: ${f.venues.join(', ')}.`][vsel(3)];
+    if (f.venues.length) S.venues = [`Площадки: ${f.venues.join(', ')}.`, `Где: ${f.venues.join(', ')}.`, `Локации: ${f.venues.join(', ')}.`, `Проводят: ${f.venues.join(', ')}.`][vsel(3)];
     S.free = [
       `Бесплатных: ${f.freeCount}, платных: ${n - f.freeCount}.`,
       `Вход свободный у ${f.freeCount}, по билетам — ${n - f.freeCount}.`,
       `Цены: ${f.freeCount} бесплатных, ${n - f.freeCount} платных.`,
+      `Свободный вход у ${f.freeCount}, билеты — ${n - f.freeCount}.`,
     ][vsel(4)];
     S.weeks = [
       `По неделям: ${[0, 1, 2, 3, 4].map((i) => `${i + 1}-я — ${wk(i)}`).join(', ')}.`,
       `По неделям месяца: ${[0, 1, 2, 3, 4].map((i) => `${i + 1}-я неделя — ${wk(i)}`).join(', ')}.`,
       `Распределение по неделям: ${[0, 1, 2, 3, 4].map((i) => `${i + 1}-я — ${wk(i)}`).join(', ')}.`,
+      `Недели месяца: ${[0, 1, 2, 3, 4].map((i) => `${i + 1}-я — ${wk(i)}`).join(', ')}.`,
     ][vsel(5)];
   }
   // Повторяющиеся серии: одна серия может идти несколькими записями (разные id
@@ -1330,9 +1333,9 @@ export function monthGlance(
   if (series.length) {
     S.series =
       en
-        ? [`Series: `, `Repeating series: `, `Recurring: `][vsel(6)] +
+        ? [`Series: `, `Repeating series: `, `Recurring: `, `Dates of the series: `][vsel(6)] +
           series.map((r) => `“${r.name}” — ${r.n} dates${r.dates.length ? ` (${r.dates.join(', ')})` : ''}`).join('; ') + '.'
-        : [`Серии: `, `Повторяющиеся серии: `, `Регулярные события: `][vsel(6)] +
+        : [`Серии: `, `Повторяющиеся серии: `, `Регулярные события: `, `Даты серий: `][vsel(6)] +
           series
             .map(
               (r) =>
@@ -1345,8 +1348,8 @@ export function monthGlance(
     const daysInMonth = Number(String(wnd.end).slice(8, 10));
     const daySet = new Set(dates.map((x) => String(x).slice(0, 10)));
     S.days = en
-      ? [`Days with events: ${daySet.size} of ${daysInMonth}.`, `Events fall on ${daySet.size} days of ${daysInMonth}.`, `Active days: ${daySet.size} out of ${daysInMonth}.`][vsel(7)]
-      : [`Дней с событиями: ${daySet.size} из ${daysInMonth}.`, `События идут ${daySet.size} ${pluralRu(daySet.size, ['день', 'дня', 'дней'])} из ${daysInMonth}.`, `Активных дней: ${daySet.size} из ${daysInMonth}.`][vsel(7)];
+      ? [`Days with events: ${daySet.size} of ${daysInMonth}.`, `Events fall on ${daySet.size} days of ${daysInMonth}.`, `Active days: ${daySet.size} out of ${daysInMonth}.`, `There are events on ${daySet.size} days of ${daysInMonth}.`][vsel(7)]
+      : [`Дней с событиями: ${daySet.size} из ${daysInMonth}.`, `События идут ${daySet.size} ${pluralRu(daySet.size, ['день', 'дня', 'дней'])} из ${daysInMonth}.`, `Активных дней: ${daySet.size} из ${daysInMonth}.`, `Задействовано ${daySet.size} ${pluralRu(daySet.size, ['день', 'дня', 'дней'])} из ${daysInMonth}.`][vsel(7)];
   }
   const ov = vsel(8);
   const order =
@@ -1354,7 +1357,9 @@ export function monthGlance(
       ? ['count', 'dates', 'venues', 'free', 'weeks', 'series', 'days']
       : ov === 1
         ? ['count', 'venues', 'free', 'weeks', 'series', 'days', 'dates']
-        : ['count', 'dates', 'weeks', 'venues', 'free', 'series', 'days'];
+        : ov === 2
+          ? ['count', 'dates', 'weeks', 'venues', 'free', 'series', 'days']
+          : ['count', 'dates', 'free', 'weeks', 'venues', 'series', 'days'];
   return order.map((k) => S[k]).filter(Boolean).join(' ');
 }
 

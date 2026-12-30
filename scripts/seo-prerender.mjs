@@ -6855,7 +6855,7 @@ function catMonthGlance(lang, monthKey, items, f, cityPath, catId) {
   // совпадают разве что в одном предложении из семи, а у jan/feb одной
   // ячейки формулировки разные во всех (гейт 0.60 в обе стороны).
   const cellHash = catMonthSeed(cityPath, catId, '');
-  const vsel = (k) => ((cellHash >>> (k * 3)) + mIdx) % 3;
+  const vsel = (k) => ((cellHash >>> (k * 3)) + mIdx) % 4;
   const dates = items.map((it) => it.date).filter(Boolean).sort();
   const first = dates[0] || '';
   const last = dates[dates.length - 1] || '';
@@ -6870,38 +6870,41 @@ function catMonthGlance(lang, monthKey, items, f, cityPath, catId) {
   const wk = (i) => `${weeks[i]}${weekDates[i].length ? ` (${weekDates[i].join(', ')})` : ''}`;
   const S = {};
   if (en) {
-    S.count = [`Events: ${n}.`, `${n} events in the month.`, `Total: ${n} events.`][vsel(1)];
+    S.count = [`Events: ${n}.`, `${n} events in the month.`, `Total: ${n} events.`, `The month has ${n} events.`][vsel(1)];
     if (first) {
       S.dates =
         first === last
-          ? [`Date: ${catDay(first, 'en')}.`, `Only date: ${catDay(first, 'en')}.`, `It all happens on ${catDay(first, 'en')}.`][vsel(2)]
-          : [`Dates: ${catDay(first, 'en')} – ${catDay(last, 'en')}.`, `Runs from ${catDay(first, 'en')} to ${catDay(last, 'en')}.`, `From ${catDay(first, 'en')} until ${catDay(last, 'en')}.`][vsel(2)];
+          ? [`Date: ${catDay(first, 'en')}.`, `Only date: ${catDay(first, 'en')}.`, `It all happens on ${catDay(first, 'en')}.`, `Single date: ${catDay(first, 'en')}.`][vsel(2)]
+          : [`Dates: ${catDay(first, 'en')} – ${catDay(last, 'en')}.`, `Runs from ${catDay(first, 'en')} to ${catDay(last, 'en')}.`, `From ${catDay(first, 'en')} until ${catDay(last, 'en')}.`, `The window is ${catDay(first, 'en')} – ${catDay(last, 'en')}.`][vsel(2)];
     }
-    if (f.venues.length) S.venues = [`Venues: ${f.venues.join(', ')}.`, `Where: ${f.venues.join(', ')}.`, `Places: ${f.venues.join(', ')}.`][vsel(3)];
-    S.free = [`Free: ${f.freeCount}, ticketed: ${n - f.freeCount}.`, `Free entry: ${f.freeCount}; paid: ${n - f.freeCount}.`, `Prices: ${f.freeCount} free, ${n - f.freeCount} ticketed.`][vsel(4)];
+    if (f.venues.length) S.venues = [`Venues: ${f.venues.join(', ')}.`, `Where: ${f.venues.join(', ')}.`, `Places: ${f.venues.join(', ')}.`, `Happening at: ${f.venues.join(', ')}.`][vsel(3)];
+    S.free = [`Free: ${f.freeCount}, ticketed: ${n - f.freeCount}.`, `Free entry: ${f.freeCount}; paid: ${n - f.freeCount}.`, `Prices: ${f.freeCount} free, ${n - f.freeCount} ticketed.`, `No charge for ${f.freeCount}; ${n - f.freeCount} ticketed.`][vsel(4)];
     S.weeks = [
       `By week: ${[0, 1, 2, 3, 4].map((i) => `${i + 1} — ${wk(i)}`).join(', ')}.`,
       `Week by week: ${[0, 1, 2, 3, 4].map((i) => `week ${i + 1} — ${wk(i)}`).join(', ')}.`,
       `Per week: ${[0, 1, 2, 3, 4].map((i) => `${i + 1}/5 — ${wk(i)}`).join(', ')}.`,
+      `Weekly spread: ${[0, 1, 2, 3, 4].map((i) => `${i + 1} — ${wk(i)}`).join(', ')}.`,
     ][vsel(5)];
   } else {
-    S.count = [`Событий: ${n}.`, `Всего ${catEventsWord(n, 'ru')}.`, `В месяце ${catEventsWord(n, 'ru')}.`][vsel(1)];
+    S.count = [`Событий: ${n}.`, `Всего ${catEventsWord(n, 'ru')}.`, `В месяце ${catEventsWord(n, 'ru')}.`, `Насчитали ${catEventsWord(n, 'ru')}.`][vsel(1)];
     if (first) {
       S.dates =
         first === last
-          ? [`Дата: ${catDay(first, 'ru')}.`, `Единственная дата: ${catDay(first, 'ru')}.`, `Всё проходит ${catDay(first, 'ru')}.`][vsel(2)]
-          : [`Период: ${catDay(first, 'ru')} – ${catDay(last, 'ru')}.`, `Даты: с ${catDay(first, 'ru')} по ${catDay(last, 'ru')}.`, `С ${catDay(first, 'ru')} до ${catDay(last, 'ru')}.`][vsel(2)];
+          ? [`Дата: ${catDay(first, 'ru')}.`, `Единственная дата: ${catDay(first, 'ru')}.`, `Всё проходит ${catDay(first, 'ru')}.`, `Одна дата: ${catDay(first, 'ru')}.`][vsel(2)]
+          : [`Период: ${catDay(first, 'ru')} – ${catDay(last, 'ru')}.`, `Даты: с ${catDay(first, 'ru')} по ${catDay(last, 'ru')}.`, `С ${catDay(first, 'ru')} до ${catDay(last, 'ru')}.`, `Длится с ${catDay(first, 'ru')} по ${catDay(last, 'ru')}.`][vsel(2)];
     }
-    if (f.venues.length) S.venues = [`Площадки: ${f.venues.join(', ')}.`, `Где: ${f.venues.join(', ')}.`, `Локации: ${f.venues.join(', ')}.`][vsel(3)];
+    if (f.venues.length) S.venues = [`Площадки: ${f.venues.join(', ')}.`, `Где: ${f.venues.join(', ')}.`, `Локации: ${f.venues.join(', ')}.`, `Проводят: ${f.venues.join(', ')}.`][vsel(3)];
     S.free = [
       `Бесплатных: ${f.freeCount}, платных: ${n - f.freeCount}.`,
       `Вход свободный у ${f.freeCount}, по билетам — ${n - f.freeCount}.`,
       `Цены: ${f.freeCount} бесплатных, ${n - f.freeCount} платных.`,
+      `Свободный вход у ${f.freeCount}, билеты — ${n - f.freeCount}.`,
     ][vsel(4)];
     S.weeks = [
       `По неделям: ${[0, 1, 2, 3, 4].map((i) => `${i + 1}-я — ${wk(i)}`).join(', ')}.`,
       `По неделям месяца: ${[0, 1, 2, 3, 4].map((i) => `${i + 1}-я неделя — ${wk(i)}`).join(', ')}.`,
       `Распределение по неделям: ${[0, 1, 2, 3, 4].map((i) => `${i + 1}-я — ${wk(i)}`).join(', ')}.`,
+      `Недели месяца: ${[0, 1, 2, 3, 4].map((i) => `${i + 1}-я — ${wk(i)}`).join(', ')}.`,
     ][vsel(5)];
   }
   // Повторяющиеся серии: одна серия может идти несколькими записями (разные id
@@ -6926,9 +6929,9 @@ function catMonthGlance(lang, monthKey, items, f, cityPath, catId) {
   if (series.length) {
     S.series =
       en
-        ? [`Series: `, `Repeating series: `, `Recurring: `][vsel(6)] +
+        ? [`Series: `, `Repeating series: `, `Recurring: `, `Dates of the series: `][vsel(6)] +
           series.map((r) => `“${r.name}” — ${r.n} dates${r.dates.length ? ` (${r.dates.join(', ')})` : ''}`).join('; ') + '.'
-        : [`Серии: `, `Повторяющиеся серии: `, `Регулярные события: `][vsel(6)] +
+        : [`Серии: `, `Повторяющиеся серии: `, `Регулярные события: `, `Даты серий: `][vsel(6)] +
           series
             .map(
               (r) =>
@@ -6941,8 +6944,8 @@ function catMonthGlance(lang, monthKey, items, f, cityPath, catId) {
     const daysInMonth = Number(String(wnd.end).slice(8, 10));
     const daySet = new Set(dates.map((x) => String(x).slice(0, 10)));
     S.days = en
-      ? [`Days with events: ${daySet.size} of ${daysInMonth}.`, `Events fall on ${daySet.size} days of ${daysInMonth}.`, `Active days: ${daySet.size} out of ${daysInMonth}.`][vsel(7)]
-      : [`Дней с событиями: ${daySet.size} из ${daysInMonth}.`, `События идут ${daySet.size} ${catPluralRu(daySet.size, ['день', 'дня', 'дней'])} из ${daysInMonth}.`, `Активных дней: ${daySet.size} из ${daysInMonth}.`][vsel(7)];
+      ? [`Days with events: ${daySet.size} of ${daysInMonth}.`, `Events fall on ${daySet.size} days of ${daysInMonth}.`, `Active days: ${daySet.size} out of ${daysInMonth}.`, `There are events on ${daySet.size} days of ${daysInMonth}.`][vsel(7)]
+      : [`Дней с событиями: ${daySet.size} из ${daysInMonth}.`, `События идут ${daySet.size} ${catPluralRu(daySet.size, ['день', 'дня', 'дней'])} из ${daysInMonth}.`, `Активных дней: ${daySet.size} из ${daysInMonth}.`, `Задействовано ${daySet.size} ${catPluralRu(daySet.size, ['день', 'дня', 'дней'])} из ${daysInMonth}.`][vsel(7)];
   }
   const ov = vsel(8);
   const order =
@@ -6950,7 +6953,9 @@ function catMonthGlance(lang, monthKey, items, f, cityPath, catId) {
       ? ['count', 'dates', 'venues', 'free', 'weeks', 'series', 'days']
       : ov === 1
         ? ['count', 'venues', 'free', 'weeks', 'series', 'days', 'dates']
-        : ['count', 'dates', 'weeks', 'venues', 'free', 'series', 'days'];
+        : ov === 2
+          ? ['count', 'dates', 'weeks', 'venues', 'free', 'series', 'days']
+          : ['count', 'dates', 'free', 'weeks', 'venues', 'series', 'days'];
   return order.map((k) => S[k]).filter(Boolean).join(' ');
 }
 
