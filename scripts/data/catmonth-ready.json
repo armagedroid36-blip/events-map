@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-29T22:55:21.532Z",
+ "generated_at": "2026-12-30T06:51:14.080Z",
  "items": {
   "bali|concert|january-2027": {
    "ru": true,
@@ -106,6 +106,11 @@
    "en": true,
    "since": "2026-12-29"
   },
+  "nicosia|exhibition|february-2027": {
+   "ru": true,
+   "en": true,
+   "since": "2026-12-30"
+  },
   "nicosia|festival|january-2027": {
    "ru": true,
    "en": true,
@@ -145,6 +150,11 @@
    "ru": true,
    "en": true,
    "since": "2026-12-29"
+  },
+  "nicosia|workshop|february-2027": {
+   "ru": true,
+   "en": true,
+   "since": "2026-12-30"
   },
   "limassol|cinema|january-2027": {
    "ru": true,
