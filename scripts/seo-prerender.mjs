@@ -6615,6 +6615,15 @@ function textSimilarity(a, b) {
   return (2 * m) / (a.length + b.length);
 }
 
+/** Симметричная схожесть: difflib.SequenceMatcher несимметричен (порядок
+ *  аргументов менял ratio с 0.602 на 0.590 на одной и той же паре). Гейт
+ *  берёт максимум из двух направлений — так пара не проскочит по случайному
+ *  направлению, и цифра совпадает с любой проверкой difflib. */
+function textSimilaritySym(a, b) {
+  if (!a || !b) return 0;
+  return Math.max(textSimilarity(a, b), textSimilarity(b, a));
+}
+
 /** Уже принятые тексты батча «город × категория × месяц» (ключ — язык):
  *  гейт уникальности сравнивает новую страницу со ВСЕМ набором своего языка
  *  (ТЗ, критерий 5: max схожесть ≤ 0.60 по всему набору). */
@@ -9004,7 +9013,7 @@ async function main() {
         let worstRu = 0;
         let worstPeerRu = '';
         for (const peer of CATMONTH_TEXTS.get('ru') || []) {
-          const sim = textSimilarity(textRu, peer.text);
+          const sim = textSimilaritySym(textRu, peer.text);
           if (sim > worstRu) {
             worstRu = sim;
             worstPeerRu = peer.key;
@@ -9044,7 +9053,7 @@ async function main() {
           let worstEn = 0;
           let worstPeerEn = '';
           for (const peer of CATMONTH_TEXTS.get('en') || []) {
-            const sim = textSimilarity(textEn, peer.text);
+            const sim = textSimilaritySym(textEn, peer.text);
             if (sim > worstEn) {
               worstEn = sim;
               worstPeerEn = peer.key;
@@ -11623,7 +11632,7 @@ async function main() {
   console.log(`SEO: article-link: переписано ссылок на события: ${articleLinkRewrites.length}`);
 }
 
-export { isFactsPlaceholder, eventDescriptionRu, eventDescriptionEn, monthPageHtml, orgProfileHasEvents, eventJsonLd, catMonthPageHtml, catMonthEvents, catMonthKeys, catCellFacts, catShortText, catMonthSeed, catMonthH1, catMonthTitle, catMonthDescription, catVenueOf, seoBlockText, textSimilarity };
+export { isFactsPlaceholder, eventDescriptionRu, eventDescriptionEn, monthPageHtml, orgProfileHasEvents, eventJsonLd, catMonthPageHtml, catMonthEvents, catMonthKeys, catCellFacts, catShortText, catMonthSeed, catMonthH1, catMonthTitle, catMonthDescription, catVenueOf, seoBlockText, textSimilarity, textSimilaritySym };
 
 // SEO_NO_RUN=1 — импорт модуля ради юнит-проверки функций без сборки страниц
 if (!process.env.SEO_NO_RUN) {
