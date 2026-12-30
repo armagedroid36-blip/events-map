@@ -583,6 +583,25 @@ function countryFieldFallback({ junkAddress, placeToken, geoName, distKm, thresh
  */
 const ADDR_COUNTRY_WORDS = ['cyprus', 'кипр', 'κύπρος', 'κυπρος', 'kypros', 'unknown', 'n/a', '-', '—'];
 const ADDR_COUNTRY_LABELS = ['cyprus', 'кипр', 'κύπρος', 'κυπρος', 'kypros'];
+/**
+ * Место = СТРАНА у cyprus.bz ⇒ это страница СЕРИИ (гастроли/прокат по острову),
+ * а не площадка: `location.name` и `addressLocality` = «Cyprus», улицы нет.
+ * Класс 30.12.2026 (bz 41be «The Cat in the Hat»): такая страница давала
+ * карточку-интервал 16→31.01 с city «Пафос» и пином, который поставил геокодер
+ * заглушки страны, — города и площадки у записи нет вовсе. Пропускать такую
+ * запись: города для метки и точки для пина источник не даёт.
+ */
+function bzCountryOnlyLocation(loc) {
+  if (!loc || typeof loc !== 'object') return false;
+  const addr = loc.address || {};
+  if (String(addr.streetAddress || '').trim()) return false;
+  const name = String(loc.name || '').trim().toLowerCase();
+  const locality = String(addr.addressLocality || '').trim().toLowerCase();
+  const isCountry = (s) => ADDR_COUNTRY_LABELS.includes(s);
+  if (!isCountry(name) && !isCountry(locality)) return false;
+  const ok = (s) => !s || isCountry(s);
+  return ok(name) && ok(locality);
+}
 function cardAddress(parts, fallback = null) {
   const out = [];
   let countryWord = null;
@@ -1764,6 +1783,11 @@ async function collectCyprusBz(seen, budget, websites = new Set(), bzPages = new
     const loc = ev.location || {};
     const addrLoc = loc.address?.addressLocality || '';
     const place = loc.name || '';
+    if (bzCountryOnlyLocation(loc)) {
+      console.log(`  [bz-страна] ${title.slice(0, 40)}: место «${place || addrLoc}» — серия без площадки, пропуск`);
+      stats.skipped++;
+      continue;
+    }
     const bzCity = townFromName(
       cityRu(addrLoc) || cityRu(`${place} ${url}`),
       `${place} ${addrLoc} ${ev.url || pageUrl || ''}`,
@@ -1956,7 +1980,7 @@ async function main() {
   );
 }
 
-export { jsonLdEvents, canonBzPage, bzSeriesPagesFrom, bzPageSkip, cnCoverBySlug, cnPhotosFor, geoQueryParts, placeFromDescription, geocodePlaceHint, countryFieldFallback, haversineKm, isCountryCentroid, isCoarsePin, cardAddress, titleVillageCandidates, titleVillageAccept, TITLE_GEO_BUDGET, cityRu, CY_CITIES, nearestCity, bzStaleEntry, bzStaleHit };
+export { jsonLdEvents, canonBzPage, bzSeriesPagesFrom, bzPageSkip, cnCoverBySlug, cnPhotosFor, geoQueryParts, bzCountryOnlyLocation, placeFromDescription, geocodePlaceHint, countryFieldFallback, haversineKm, isCountryCentroid, isCoarsePin, cardAddress, titleVillageCandidates, titleVillageAccept, TITLE_GEO_BUDGET, cityRu, CY_CITIES, nearestCity, bzStaleEntry, bzStaleHit };
 
 // Модуль можно импортировать (скрипты проверки) — тогда сбор не запускается.
 const isDirectRun = /collect-cyprus\.mjs$/.test((process.argv[1] || '').replace(/\\/g, '/'));
