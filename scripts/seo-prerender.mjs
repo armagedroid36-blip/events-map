@@ -7028,7 +7028,9 @@ function catMonthPageHtml({ cityPath, cat, lang, monthKey, items, total }) {
     const rawDesc = en
       ? ev.description_en || ev.description || ''
       : ev.description_ru || ev.description || '';
-    const descKey = rawDesc.replace(/\s+/g, ' ').trim();
+    // Ключ дедупа — уже обрезанный текст: у двух описаний, различающихся после
+    // 240-го знака, на странице был бы один и тот же фрагмент дважды.
+    const descKey = catShortText(rawDesc, CATMONTH_DESC_CHARS);
     const titleKey = seriesNorm(name);
     const isSeries = (cellTitleCount.get(titleKey) || 0) >= 2;
     const linkName = name;
@@ -7038,7 +7040,7 @@ function catMonthPageHtml({ cityPath, cat, lang, monthKey, items, total }) {
       descSeen.add(String(ev.id));
       if (descKey) descSeen.add('t:' + descKey);
     }
-    const descText = firstOccurrence ? catShortText(rawDesc, CATMONTH_DESC_CHARS) : '';
+    const descText = firstOccurrence ? descKey : '';
     const venue = catVenueOf(ev, lang);
     // Время начала (ЧЧ:ММ) — в той же <time>, что и дата: строка «5 января
     // 2027, 20:00 — Название — …» (ЗЕРКАЛО CityCategoryMonth.tsx).

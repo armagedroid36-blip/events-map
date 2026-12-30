@@ -221,7 +221,7 @@ export default function CityCategoryMonth({
             const rawDesc = en
               ? ev.description_en || ev.description || ''
               : ev.description_ru || ev.description || '';
-            const descKey = rawDesc.replace(/\s+/g, ' ').trim();
+            const descKey = shortText(rawDesc, CATMONTH_DESC_CHARS);
             const titleKey = seriesNorm(name);
             const isSeries = (titleCount.get(titleKey) || 0) >= 2;
             const linkName = name;
@@ -231,7 +231,7 @@ export default function CityCategoryMonth({
               descSeen.add(String(ev.id));
               if (descKey) descSeen.add('t:' + descKey);
             }
-            const descText = firstOccurrence ? shortText(rawDesc, CATMONTH_DESC_CHARS) : '';
+            const descText = firstOccurrence ? descKey : '';
             const startTime = typeof ev.start_time === 'string' ? ev.start_time.slice(0, 5) : '';
             return (
               <li key={ev.id}>
