@@ -1543,20 +1543,72 @@ function cyBboxOk(lat, lng) {
     && lng > CY_BBOX.lngMin && lng < CY_BBOX.lngMax
   );
 }
-async function bzVenueGeo(html, pageUrl = '') {
-  const RE = /\/venue\/([a-z0-9_-]+)/i;
-  let m = String(html || '').match(RE);
+// Токены слага, которые ничего не говорят о площадке (город/тип заведения): по ним
+// нельзя принять чужой слаг за свой.
+const BZ_VENUE_STOP = new Set([
+  'venue', 'place', 'hall', 'square', 'center', 'centre', 'theatre', 'theater', 'hotel', 'club',
+  'room', 'street', 'area', 'beach', 'park', 'restaurant', 'cafe', 'house', 'music', 'live',
+  'nicosia', 'limassol', 'larnaca', 'paphos', 'ayia', 'napa', 'paralimni', 'protaras', 'famagusta',
+  'cyprus', 'events', 'event', 'night', 'party',
+]);
+const BZ_CYR2LAT = {
+  а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k',
+  л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'kh', ц: 'ts',
+  ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya',
+};
+function bzLatin(s) {
+  return String(s || '').toLowerCase().replace(/[а-яё]/g, (c) => BZ_CYR2LAT[c] ?? c);
+}
+// Токены латинского слага и кириллического имени расходятся на транслитерации
+// («Дасти Манки» → dasti/manki vs dusty/munky): близкие по Левенштейну считаем одним словом.
+function bzNearToken(a, b) {
+  const x = String(a || ''), y = String(b || '');
+  if (Math.min(x.length, y.length) < 5 || Math.abs(x.length - y.length) > 2) return false;
+  const d = [];
+  for (let i = 0; i <= x.length; i++) d[i] = [i];
+  for (let j = 0; j <= y.length; j++) d[0][j] = j;
+  for (let i = 1; i <= x.length; i++) {
+    for (let j = 1; j <= y.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
+    }
+  }
+  return d[x.length][y.length] <= 2;
+}
+// Слаг площадки из «своей» части страницы bz. Ссылки /venue/<слаг> лежат и в блоке
+// «Похожие» (ЧУЖИЕ события): у события без своей площадки первый попавшийся слаг — соседа,
+// и пин уезжал в другой город (30.12.2026, bz 4258 Saura Villa → club-teez-nicosia →
+// Никосия/Club Teez вместо Лимасола). Поэтому: (1) искать только ДО блока «Похожие»;
+// (2) слаг обязан совпасть по содержательному токену с названием площадки (если имя есть).
+export function bzVenueSlug(html, venueName = '') {
+  const s = String(html || '');
+  const cut = s.search(/Похожие события|Похожие|Similar events|Παρόμοια/i);
+  const head = cut > 0 ? s.slice(0, cut) : s;
+  const nameTokens = bzLatin(venueName).split(/[^a-z0-9]+/).filter((t) => t.length >= 3);
+  const own = nameTokens.filter((t) => !BZ_VENUE_STOP.has(t));
+  for (const m of head.matchAll(/\/venue\/([a-z0-9_-]+)/gi)) {
+    const slug = m[1].toLowerCase();
+    if (!own.length) return slug;
+    const toks = slug.split(/[_-]+/).filter((t) => t.length >= 4 && !BZ_VENUE_STOP.has(t));
+    const hit = toks.some((t) => own.some((n) => n === t
+      || (n.length >= 4 && t.startsWith(n.slice(0, 4)))
+      || (t.length >= 4 && n.startsWith(t.slice(0, 4)))
+      || bzNearToken(n, t)));
+    if (hit) return slug;
+  }
+  return null;
+}
+async function bzVenueGeo(html, pageUrl = '', venueName = '') {
+  let slug = bzVenueSlug(html, venueName);
   // Ссылка на площадку в разметке bz лежит НИЖЕ первых 25 КБ (проверено 22.10.2026:
   // /event/35c7 — байт 34735). head-срез её не видит, поэтому при промахе дочитываем
   // страницу целиком — иначе пин молча падал на центровую константу города.
-  if (!m && pageUrl) {
+  if (!slug && pageUrl) {
     try {
       const full = await fetchPartial(pageUrl, 150000);
-      m = String(full || '').match(RE);
+      slug = bzVenueSlug(full, venueName);
     } catch { /* ниже вернём null */ }
   }
-  if (!m) return null;
-  const slug = m[1].toLowerCase();
+  if (!slug) return null;
   if (BZ_VENUE_GEO.has(slug)) return BZ_VENUE_GEO.get(slug);
   let out = null;
   try {
@@ -1805,7 +1857,7 @@ async function collectCyprusBz(seen, budget, websites = new Set(), bzPages = new
     }
     if (!placeGeo && place && venueLookups < MAX_VENUE_LOOKUPS && Date.now() < deadline) {
       venueLookups++;
-      placeGeo = await bzVenueGeo(html, pageUrl);
+      placeGeo = await bzVenueGeo(html, pageUrl, place);
       if (placeGeo) console.log(`  [гео площадки] ${placeGeo.lat},${placeGeo.lng}: ${title.slice(0, 40)}`);
     }
     const photos = cleanPhotoList(
