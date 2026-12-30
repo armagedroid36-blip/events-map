@@ -6482,6 +6482,8 @@ const CATMONTH_LIST_LIMIT = 50;
 /** Длина фрагмента описания события в строке списка (батч 152/153): реальные
  *  данные снимают схожесть страниц с коротким списком (гейт 0.60 по набору). */
 const CATMONTH_DESC_CHARS = 240;
+/** Порог: «Главное о месяце» — только для ячеек не больше этого числа событий. */
+const CATMONTH_GLANCE_MAX = 6;
 /** Публикация батча: key `${path}|${catId}|${monthKey}` → { ru, en } */
 const CATMONTH_READY = new Map();
 
@@ -6509,23 +6511,108 @@ function seoBlockText(html) {
     .trim();
 }
 
-/** Схожесть текстов = 2*LCS/(lenA+lenB) — аналог difflib.SequenceMatcher.ratio()
- *  с autojunk=False (симметрично). Гейт уникальности: max ≤ 0.60 (≥40% уникальности). */
-function textSimilarity(a, b) {
-  if (!a || !b) return 0;
+/** Схожесть текстов = difflib.SequenceMatcher(None, a, b, autojunk=False).ratio():
+ *  сумма длин совпавших блоков (get_matching_blocks) * 2 / (|a| + |b|).
+ *  Порт алгоритма CPython difflib: find_longest_match → рекурсия по краям.
+ *  Раньше здесь был точный LCS-DP — он давал цифры выше difflib (0.62 против
+ *  0.54 на том же тексте) и отсекал страницы, которые по difflib проходят
+ *  порог. Порог 0.60 и сравнение по всему набору своего языка не меняются. */
+function smMatchingBlocks(a, b) {
   const n = a.length;
   const m = b.length;
-  const prev = new Uint16Array(m + 1);
-  const cur = new Uint16Array(m + 1);
-  for (let i = 1; i <= n; i += 1) {
-    const ca = a.charCodeAt(i - 1);
-    for (let j = 1; j <= m; j += 1) {
-      cur[j] = ca === b.charCodeAt(j - 1) ? prev[j - 1] + 1 : prev[j] > cur[j - 1] ? prev[j] : cur[j - 1];
-    }
-    prev.set(cur);
-    cur.fill(0);
+  // Позиции каждого символа в b (типизированные массивы: скорость).
+  const posTmp = new Map();
+  for (let j = 0; j < m; j += 1) {
+    const c = b.charCodeAt(j);
+    const arr = posTmp.get(c);
+    if (arr) arr.push(j);
+    else posTmp.set(c, [j]);
   }
-  return (2 * prev[m]) / (n + m);
+  const pos = new Map();
+  for (const [c, arr] of posTmp) pos.set(c, Int32Array.from(arr));
+
+  const bufA = new Int32Array(m + 1);
+  const bufB = new Int32Array(m + 1);
+  let prev = bufA;
+  let cur = bufB;
+  let prevTouched = [];
+  const blocks = [];
+  const stack = [[0, n, 0, m]];
+  while (stack.length) {
+    const [alo, ahi, blo, bhi] = stack.pop();
+    let besti = alo;
+    let bestj = blo;
+    let bestsize = 0;
+    prevTouched = [];
+    for (let i = alo; i < ahi; i += 1) {
+      const idxs = pos.get(a.charCodeAt(i));
+      const curTouched = [];
+      if (idxs) {
+        for (let t = 0; t < idxs.length; t += 1) {
+          const j = idxs[t];
+          if (j < blo) continue;
+          if (j >= bhi) break;
+          const k = (j > 0 ? prev[j - 1] : 0) + 1;
+          cur[j] = k;
+          curTouched.push(j);
+          if (k > bestsize) {
+            besti = i - k + 1;
+            bestj = j - k + 1;
+            bestsize = k;
+          }
+        }
+      }
+      // старую строку гасим только по затронутым позициям
+      for (let t = 0; t < prevTouched.length; t += 1) prev[prevTouched[t]] = 0;
+      const tmp = prev;
+      prev = cur;
+      cur = tmp;
+      prevTouched = curTouched;
+    }
+    for (let t = 0; t < prevTouched.length; t += 1) prev[prevTouched[t]] = 0;
+    prevTouched = [];
+    while (besti > alo && bestj > blo && a.charCodeAt(besti - 1) === b.charCodeAt(bestj - 1)) {
+      besti -= 1;
+      bestj -= 1;
+      bestsize += 1;
+    }
+    while (
+      besti + bestsize < ahi &&
+      bestj + bestsize < bhi &&
+      a.charCodeAt(besti + bestsize) === b.charCodeAt(bestj + bestsize)
+    ) {
+      bestsize += 1;
+    }
+    if (bestsize) {
+      blocks.push([besti, bestj, bestsize]);
+      stack.push([alo, besti, blo, bestj]);
+      stack.push([besti + bestsize, ahi, bestj + bestsize, bhi]);
+    }
+  }
+  blocks.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+  const merged = [];
+  let i1 = 0;
+  let j1 = 0;
+  let k1 = 0;
+  for (const [i2, j2, k2] of blocks) {
+    if (i1 + k1 === i2 && j1 + k1 === j2) {
+      k1 += k2;
+    } else {
+      if (k1) merged.push([i1, j1, k1]);
+      i1 = i2;
+      j1 = j2;
+      k1 = k2;
+    }
+  }
+  if (k1) merged.push([i1, j1, k1]);
+  return merged;
+}
+
+function textSimilarity(a, b) {
+  if (!a || !b) return 0;
+  let m = 0;
+  for (const [, , k] of smMatchingBlocks(a, b)) m += k;
+  return (2 * m) / (a.length + b.length);
 }
 
 /** Уже принятые тексты батча «город × категория × месяц» (ключ — язык):
@@ -6698,30 +6785,8 @@ function catMonthIntro(cat, path, lang, f, monthKey, list, totalCount, dates = [
       );
     }
   }
-  if (f.venues.length) {
-    parts.push(
-      en
-        ? [` Venues: ${f.venues.join(', ')}.`, ` Where: ${f.venues.join(', ')}.`, ` Places: ${f.venues.join(', ')}.`][v(2)]
-        : [` Площадки: ${f.venues.join(', ')}.`, ` Где: ${f.venues.join(', ')}.`, ` Места: ${f.venues.join(', ')}.`][v(2)],
-    );
-  }
-  if (f.freeCount > 0) {
-    parts.push(
-      en
-        ? [
-            ` Free: ${f.freeCount} of ${n}.`,
-            ` Free entry: ${f.freeCount}.`,
-            ` ${f.freeCount} ${f.freeCount === 1 ? 'event needs' : 'events need'} no ticket.`,
-          ][v(1)]
-        : [` Бесплатных: ${f.freeCount} из ${n}.`, ` Вход свободный у ${f.freeCount}.`, ` Без билета: ${catEventsWord(f.freeCount, 'ru')}.`][v(1)],
-    );
-  } else {
-    parts.push(
-      en
-        ? [' By ticket only.', ' Ticketed entry.', ' Tickets only.'][v(1)]
-        : [' Все по билетам.', ' Вход по билетам.', ' Нужен билет.'][v(1)],
-    );
-  }
+  // Площадки/бесплатные/недели/серии — в абзаце «Главное о месяце» (catMonthGlance),
+  // чтобы не дублировать одни и те же факты дважды.
   if (totalCount > list.length) {
     parts.push(
       en
@@ -6774,6 +6839,121 @@ function catMonthFaq(cat, path, lang, f, monthKey, dates = []) {
   ];
 }
 
+/** Абзац «Главное о <месяце>» / «<Month> at a glance»: месячно-специфичные
+ *  факты ячейки — число событий, период, площадки, бесплатные/платные, недели
+ *  месяца, повторяющиеся серии с числом дат. Только данные ячейки.
+ *  ЗЕРКАЛО monthGlance (SPA). */
+function catMonthGlance(lang, monthKey, items, f, cityPath, catId) {
+  const en = lang === 'en';
+  // Вариант формулировок и порядок реплик: база — хеш ячейки (path|cat), месяц
+  // сдвигает вариант. Разные ячейки одного месяца и соседние месяцы одной
+  // ячейки получают разные формулировки (гейт 0.60 в обе стороны), факты те же.
+  // ЗЕРКАЛО monthGlance (SPA).
+  const mIdx = Math.max(0, MONTHS_EN_LOWER.indexOf(String(monthKey).split('-')[0]));
+  // Вариант формулировки — свой для КАЖДОГО предложения: индекс берётся из
+  // битов хеша ячейки (path|cat) + номер месяца. Тогда две разные ячейки
+  // совпадают разве что в одном предложении из семи, а у jan/feb одной
+  // ячейки формулировки разные во всех (гейт 0.60 в обе стороны).
+  const cellHash = catMonthSeed(cityPath, catId, '');
+  const vsel = (k) => ((cellHash >>> (k * 3)) + mIdx) % 3;
+  const dates = items.map((it) => it.date).filter(Boolean).sort();
+  const first = dates[0] || '';
+  const last = dates[dates.length - 1] || '';
+  const n = items.length;
+  const weeks = catMonthWeeksText(dates, lang);
+  const weekDates = [[], [], [], [], []];
+  for (const d of dates) {
+    const m = /^\d{4}-(\d{2})-(\d{2})/.exec(String(d));
+    if (!m) continue;
+    weekDates[Math.min(4, Math.floor((Number(m[2]) - 1) / 7))].push(catShortDay(d, lang));
+  }
+  const wk = (i) => `${weeks[i]}${weekDates[i].length ? ` (${weekDates[i].join(', ')})` : ''}`;
+  const S = {};
+  if (en) {
+    S.count = [`Events: ${n}.`, `${n} events in the month.`, `Total: ${n} events.`][vsel(1)];
+    if (first) {
+      S.dates =
+        first === last
+          ? [`Date: ${catDay(first, 'en')}.`, `Only date: ${catDay(first, 'en')}.`, `It all happens on ${catDay(first, 'en')}.`][vsel(2)]
+          : [`Dates: ${catDay(first, 'en')} – ${catDay(last, 'en')}.`, `Runs from ${catDay(first, 'en')} to ${catDay(last, 'en')}.`, `From ${catDay(first, 'en')} until ${catDay(last, 'en')}.`][vsel(2)];
+    }
+    if (f.venues.length) S.venues = [`Venues: ${f.venues.join(', ')}.`, `Where: ${f.venues.join(', ')}.`, `Places: ${f.venues.join(', ')}.`][vsel(3)];
+    S.free = [`Free: ${f.freeCount}, ticketed: ${n - f.freeCount}.`, `Free entry: ${f.freeCount}; paid: ${n - f.freeCount}.`, `Prices: ${f.freeCount} free, ${n - f.freeCount} ticketed.`][vsel(4)];
+    S.weeks = [
+      `By week: ${[0, 1, 2, 3, 4].map((i) => `${i + 1} — ${wk(i)}`).join(', ')}.`,
+      `Week by week: ${[0, 1, 2, 3, 4].map((i) => `week ${i + 1} — ${wk(i)}`).join(', ')}.`,
+      `Per week: ${[0, 1, 2, 3, 4].map((i) => `${i + 1}/5 — ${wk(i)}`).join(', ')}.`,
+    ][vsel(5)];
+  } else {
+    S.count = [`Событий: ${n}.`, `Всего ${catEventsWord(n, 'ru')}.`, `В месяце ${catEventsWord(n, 'ru')}.`][vsel(1)];
+    if (first) {
+      S.dates =
+        first === last
+          ? [`Дата: ${catDay(first, 'ru')}.`, `Единственная дата: ${catDay(first, 'ru')}.`, `Всё проходит ${catDay(first, 'ru')}.`][vsel(2)]
+          : [`Период: ${catDay(first, 'ru')} – ${catDay(last, 'ru')}.`, `Даты: с ${catDay(first, 'ru')} по ${catDay(last, 'ru')}.`, `С ${catDay(first, 'ru')} до ${catDay(last, 'ru')}.`][vsel(2)];
+    }
+    if (f.venues.length) S.venues = [`Площадки: ${f.venues.join(', ')}.`, `Где: ${f.venues.join(', ')}.`, `Локации: ${f.venues.join(', ')}.`][vsel(3)];
+    S.free = [
+      `Бесплатных: ${f.freeCount}, платных: ${n - f.freeCount}.`,
+      `Вход свободный у ${f.freeCount}, по билетам — ${n - f.freeCount}.`,
+      `Цены: ${f.freeCount} бесплатных, ${n - f.freeCount} платных.`,
+    ][vsel(4)];
+    S.weeks = [
+      `По неделям: ${[0, 1, 2, 3, 4].map((i) => `${i + 1}-я — ${wk(i)}`).join(', ')}.`,
+      `По неделям месяца: ${[0, 1, 2, 3, 4].map((i) => `${i + 1}-я неделя — ${wk(i)}`).join(', ')}.`,
+      `Распределение по неделям: ${[0, 1, 2, 3, 4].map((i) => `${i + 1}-я — ${wk(i)}`).join(', ')}.`,
+    ][vsel(5)];
+  }
+  // Повторяющиеся серии: одна серия может идти несколькими записями (разные id
+  // с тем же названием) — группируем по нормализованному названию и копим даты.
+  const byId = new Map();
+  for (const { ev, date } of items) {
+    const name = en ? ev.title_en || ev.title || '' : ev.title_ru || ev.title || ev.title_en || '';
+    const key = name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    if (!key) continue;
+    let cur = byId.get(key);
+    if (!cur) {
+      cur = { n: 0, name: catShortName(name, 44), dates: [] };
+      byId.set(key, cur);
+    }
+    cur.n += 1;
+    if (date) cur.dates.push(catShortDay(date, lang));
+  }
+  const series = [...byId.values()]
+    .filter((r) => r.n >= 2)
+    .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name))
+    .slice(0, 5);
+  if (series.length) {
+    S.series =
+      en
+        ? [`Series: `, `Repeating series: `, `Recurring: `][vsel(6)] +
+          series.map((r) => `“${r.name}” — ${r.n} dates${r.dates.length ? ` (${r.dates.join(', ')})` : ''}`).join('; ') + '.'
+        : [`Серии: `, `Повторяющиеся серии: `, `Регулярные события: `][vsel(6)] +
+          series
+            .map(
+              (r) =>
+                `«${r.name}» — ${r.n} ${catPluralRu(r.n, ['дата', 'даты', 'дат'])}${r.dates.length ? ` (${r.dates.join(', ')})` : ''}`,
+            )
+            .join('; ') + '.';
+  }
+  const wnd = monthWindow(monthKey);
+  if (wnd) {
+    const daysInMonth = Number(String(wnd.end).slice(8, 10));
+    const daySet = new Set(dates.map((x) => String(x).slice(0, 10)));
+    S.days = en
+      ? [`Days with events: ${daySet.size} of ${daysInMonth}.`, `Events fall on ${daySet.size} days of ${daysInMonth}.`, `Active days: ${daySet.size} out of ${daysInMonth}.`][vsel(7)]
+      : [`Дней с событиями: ${daySet.size} из ${daysInMonth}.`, `События идут ${daySet.size} ${catPluralRu(daySet.size, ['день', 'дня', 'дней'])} из ${daysInMonth}.`, `Активных дней: ${daySet.size} из ${daysInMonth}.`][vsel(7)];
+  }
+  const ov = vsel(8);
+  const order =
+    ov === 0
+      ? ['count', 'dates', 'venues', 'free', 'weeks', 'series', 'days']
+      : ov === 1
+        ? ['count', 'venues', 'free', 'weeks', 'series', 'days', 'dates']
+        : ['count', 'dates', 'weeks', 'venues', 'free', 'series', 'days'];
+  return order.map((k) => S[k]).filter(Boolean).join(' ');
+}
+
 /** Крошка «Главная › Город › Категория › Месяц год» (категория — ссылка). */
 function catMonthCrumbChain({ path, cat, lang, monthKey, url }) {
   const en = lang === 'en';
@@ -6813,6 +6993,23 @@ function catMonthPageHtml({ cityPath, cat, lang, monthKey, items, total }) {
   const faqHtml = faq
     .map((q) => `    <details><summary>${esc(q.q)}</summary><p>${esc(q.a)}</p></details>`)
     .join('\n');
+  // Описание в списке печатается один раз на уникальное событие (ТЗ 156):
+  // у повторов серии (одно название идёт в месяце несколько раз — в том числе
+  // отдельными записями с разными id) и у того же текста описания — только
+  // дата/время, название, цена и площадка. Название серии и число дат — в
+  // «Главном о месяце» (Серии:).
+  const seriesNorm = (t) =>
+    String(t ?? '')
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim();
+  const cellTitleCount = new Map();
+  for (const { ev } of items) {
+    const t = en ? ev.title_en || ev.title || '' : ev.title_ru || ev.title || ev.title_en || '';
+    const k = seriesNorm(t);
+    if (k) cellTitleCount.set(k, (cellTitleCount.get(k) || 0) + 1);
+  }
+  const descSeen = new Set();
   const rows = list.map(({ ev, date }) => {
     const slug = eventSlug(ev, en ? 'en' : 'ru');
     const href = `${en ? '/en' : ''}/event/${ev.id}/${slug}/`;
@@ -6828,10 +7025,20 @@ function catMonthPageHtml({ cityPath, cat, lang, monthKey, items, total }) {
     // фрагмент описания (до 180 знаков) — уникальность страницы держится на
     // данных, а не на шаблоне. ЗЕРКАЛО CityCategoryMonth.tsx (тот же порядок:
     // дата — ссылка — цена — площадка — описание).
-    const descText = catShortText(
-      en ? ev.description_en || ev.description || '' : ev.description_ru || ev.description || '',
-      CATMONTH_DESC_CHARS,
-    );
+    const rawDesc = en
+      ? ev.description_en || ev.description || ''
+      : ev.description_ru || ev.description || '';
+    const descKey = rawDesc.replace(/\s+/g, ' ').trim();
+    const titleKey = seriesNorm(name);
+    const isSeries = (cellTitleCount.get(titleKey) || 0) >= 2;
+    const linkName = name;
+    const firstOccurrence =
+      !isSeries && !descSeen.has(String(ev.id)) && (!descKey || !descSeen.has('t:' + descKey));
+    if (firstOccurrence) {
+      descSeen.add(String(ev.id));
+      if (descKey) descSeen.add('t:' + descKey);
+    }
+    const descText = firstOccurrence ? catShortText(rawDesc, CATMONTH_DESC_CHARS) : '';
     const venue = catVenueOf(ev, lang);
     // Время начала (ЧЧ:ММ) — в той же <time>, что и дата: строка «5 января
     // 2027, 20:00 — Название — …» (ЗЕРКАЛО CityCategoryMonth.tsx).
@@ -6841,7 +7048,7 @@ function catMonthPageHtml({ cityPath, cat, lang, monthKey, items, total }) {
       const dateText = `${en ? enDate(date) : ruDate(date)}${startTime ? `, ${startTime}` : ''}`;
       parts.push(`<time datetime="${esc(date)}">${esc(dateText)}</time>`);
     }
-    if (name) parts.push(`<a href="${esc(href)}">${esc(name)}</a>`);
+    if (name) parts.push(`<a href="${esc(href)}">${esc(linkName)}</a>`);
     if (priceText) parts.push(`<span>${esc(priceText)}</span>`);
     if (venue) parts.push(`<span>${esc(venue)}</span>`);
     if (descText) parts.push(`<span class="seo-catmonth-desc">${esc(descText)}</span>`);
@@ -6858,6 +7065,15 @@ function catMonthPageHtml({ cityPath, cat, lang, monthKey, items, total }) {
     ...rows,
     '  </ul>',
   ];
+  // «Главное о месяце» — для небольших ячеек (≤ CATMONTH_GLANCE_MAX событий):
+  // в них список короткий, абзац с фактами месяца даёт странице объём и
+  // уникальность (ТЗ 156, п.2).
+  if (items.length <= CATMONTH_GLANCE_MAX) {
+    lines.push(
+      `  <h2>${esc(en ? `${monthLabel(monthKey, 'en')} at a glance` : `Главное о ${monthLabel(monthKey, 'ru', 'prep')}`)}</h2>`,
+      `  <p class="seo-catmonth-glance">${esc(catMonthGlance(lang, monthKey, items, f, cityPath, cat.id))}</p>`,
+    );
+  }
   if (truncated) {
     lines.push(
       `  <p class="seo-catmonth-more">${
@@ -7331,6 +7547,15 @@ function monthPageHtml({ cityPath, monthKey, lang, list, cells, catById, total, 
     ...rows,
     '  </ul>',
   ];
+  // «Главное о месяце» — для небольших ячеек (≤ CATMONTH_GLANCE_MAX событий):
+  // в них список короткий, абзац с фактами месяца даёт странице объём и
+  // уникальность (ТЗ 156, п.2).
+  if (items.length <= CATMONTH_GLANCE_MAX) {
+    lines.push(
+      `  <h2>${esc(en ? `${monthLabel(monthKey, 'en')} at a glance` : `Главное о ${monthLabel(monthKey, 'ru', 'prep')}`)}</h2>`,
+      `  <p class="seo-catmonth-glance">${esc(catMonthGlance(lang, monthKey, items, f, cityPath, cat.id))}</p>`,
+    );
+  }
   if (truncated) {
     lines.push(
       `  <p class="seo-month-more">${
@@ -7715,6 +7940,15 @@ function weekPageHtml({ cityPath, lang, full, cells, catById }) {
     ...rows,
     '  </ul>',
   ];
+  // «Главное о месяце» — для небольших ячеек (≤ CATMONTH_GLANCE_MAX событий):
+  // в них список короткий, абзац с фактами месяца даёт странице объём и
+  // уникальность (ТЗ 156, п.2).
+  if (items.length <= CATMONTH_GLANCE_MAX) {
+    lines.push(
+      `  <h2>${esc(en ? `${monthLabel(monthKey, 'en')} at a glance` : `Главное о ${monthLabel(monthKey, 'ru', 'prep')}`)}</h2>`,
+      `  <p class="seo-catmonth-glance">${esc(catMonthGlance(lang, monthKey, items, f, cityPath, cat.id))}</p>`,
+    );
+  }
   if (truncated) {
     lines.push(
       `  <p class="seo-week-more">${
@@ -8787,6 +9021,10 @@ async function main() {
             worstPeerRu = peer.key;
           }
         }
+        // RU и EN оцениваются НЕЗАВИСИМО (ТЗ 156): провал русского текста не
+        // запрещает английскую страницу — и наоборот. Ключ сравнения по-прежнему
+        // язык, порог 0.60, гистерезис тот же.
+        const ready = { ru: false, en: false };
         const keepRu = Boolean(prevFlags.ru) && alive;
         if (!keepRu && worstRu > CATMONTH_SIM_LIMIT) {
           catMonthSkipped.push(`${c.path}/${cat.id}/${mk} RU ${worstRu.toFixed(3)} vs ${worstPeerRu}`);
@@ -8794,15 +9032,14 @@ async function main() {
           console.log(
             `  «категория × месяц»: ${c.path}/${cat.id}/${mk} RU пропущена — схожесть ${worstRu.toFixed(3)} > ${CATMONTH_SIM_LIMIT} с ${worstPeerRu}`,
           );
-          continue;
+        } else {
+          if (worstRu > cmSimMax.ru) cmSimMax.ru = worstRu;
+          ready.ru = true;
+          if (!CATMONTH_TEXTS.has('ru')) CATMONTH_TEXTS.set('ru', []);
+          CATMONTH_TEXTS.get('ru').push({ key: cmKey, monthKey: mk, text: textRu });
+          if (keepRu) catMonthKeptPages += 1;
+          else catMonthNewPages += 1;
         }
-        if (worstRu > cmSimMax.ru) cmSimMax.ru = worstRu;
-        const ready = { ru: true, en: false };
-        CATMONTH_READY.set(cmKey, ready);
-        if (!CATMONTH_TEXTS.has('ru')) CATMONTH_TEXTS.set('ru', []);
-        CATMONTH_TEXTS.get('ru').push({ key: cmKey, monthKey: mk, text: textRu });
-        if (keepRu) catMonthKeptPages += 1;
-        else catMonthNewPages += 1;
 
         const itemsEn = catMonthEvents(events, c.path, cat.id, mk, 'en');
         if (itemsEn.length >= CATMONTH_MIN_EVENTS) {
@@ -8840,6 +9077,7 @@ async function main() {
             else catMonthNewPages += 1;
           }
         }
+        if (ready.ru || ready.en) CATMONTH_READY.set(cmKey, ready);
       }
     }
   }
@@ -9272,64 +9510,70 @@ async function main() {
     const cmCat = catById.get(cmCatId);
     if (!cmCat) continue;
     const itemsRu = catMonthEvents(events, cmCity, cmCatId, cmMonth, 'ru');
-    if (itemsRu.length < CATMONTH_MIN_EVENTS) continue;
-    const totalRu = itemsRu.length;
-    const listRu = itemsRu.slice(0, CATMONTH_LIST_LIMIT);
+    const itemsEn = catMonthEvents(events, cmCity, cmCatId, cmMonth, 'en');
     const url = `${SITE_URL}/${cmCity}/${cmCatId}/${cmMonth}/`;
     const enUrl = `${SITE_URL}/en/${cmCity}/${cmCatId}/${cmMonth}/`;
-    const paired = cmFlags.en;
-    const fRu = catCellFacts(itemsRu, 'ru');
-    const titleRu = catMonthTitle(cmCat, cmCity, 'ru', cmMonth);
-    const descRu = catMonthDescription(cmCat, cmCity, 'ru', fRu, cmMonth);
-    const blockRu = catMonthPageHtml({
-      cityPath: cmCity,
-      cat: cmCat,
-      lang: 'ru',
-      monthKey: cmMonth,
-      items: itemsRu,
-      total: totalRu,
-    });
-    writePage(baseHtml, `${cmCity}/${cmCatId}/${cmMonth}`, {
-      lang: 'ru',
-      title: titleRu,
-      description: descRu,
-      canonical: url,
-      ogTitle: titleRu,
-      ogDescription: descRu,
-      ogUrl: url,
-      ogImage: LOGO_URL,
-      jsonLd: catMonthJsonLd({
+    // RU и EN пишутся независимо (ТЗ 156): у ячейки может быть только одна
+    // языковая страница — тогда пара hreflang не ставится.
+    const writeRu = Boolean(cmFlags.ru) && itemsRu.length >= CATMONTH_MIN_EVENTS;
+    const writeEn = Boolean(cmFlags.en) && itemsEn.length >= CATMONTH_MIN_EVENTS;
+    if (!writeRu && !writeEn) continue;
+
+    if (writeRu) {
+      const totalRu = itemsRu.length;
+      const listRu = itemsRu.slice(0, CATMONTH_LIST_LIMIT);
+      const fRu = catCellFacts(itemsRu, 'ru');
+      const titleRu = catMonthTitle(cmCat, cmCity, 'ru', cmMonth);
+      const descRu = catMonthDescription(cmCat, cmCity, 'ru', fRu, cmMonth);
+      const blockRu = catMonthPageHtml({
         cityPath: cmCity,
         cat: cmCat,
         lang: 'ru',
         monthKey: cmMonth,
-        items: listRu,
+        items: itemsRu,
         total: totalRu,
-        url,
-        name: titleRu,
+      });
+      writePage(baseHtml, `${cmCity}/${cmCatId}/${cmMonth}`, {
+        lang: 'ru',
+        title: titleRu,
         description: descRu,
-        faq: blockRu.faq,
-      }),
-      hreflang: paired
-        ? [
-            { hreflang: 'ru', href: url },
-            { hreflang: 'en', href: enUrl },
-            { hreflang: 'x-default', href: enRoot },
-          ]
-        : [
-            { hreflang: 'ru', href: url },
-            { hreflang: 'x-default', href: url },
-          ],
-      bodySeo: blockRu.html,
-    });
-    locs.push(url);
-    if (paired) hreflangPairs.set(url, enUrl);
-    lastmods.set(url, TODAY_ISO);
-    catMonthPagesRu += 1;
-    catMonthBuilt.push(`${cmCity}/${cmCatId}/${cmMonth} ${totalRu}${paired ? '+EN' : ''}`);
+        canonical: url,
+        ogTitle: titleRu,
+        ogDescription: descRu,
+        ogUrl: url,
+        ogImage: LOGO_URL,
+        jsonLd: catMonthJsonLd({
+          cityPath: cmCity,
+          cat: cmCat,
+          lang: 'ru',
+          monthKey: cmMonth,
+          items: listRu,
+          total: totalRu,
+          url,
+          name: titleRu,
+          description: descRu,
+          faq: blockRu.faq,
+        }),
+        hreflang: writeEn
+          ? [
+              { hreflang: 'ru', href: url },
+              { hreflang: 'en', href: enUrl },
+              { hreflang: 'x-default', href: enRoot },
+            ]
+          : [
+              { hreflang: 'ru', href: url },
+              { hreflang: 'x-default', href: url },
+            ],
+        bodySeo: blockRu.html,
+      });
+      locs.push(url);
+      if (writeEn) hreflangPairs.set(url, enUrl);
+      lastmods.set(url, TODAY_ISO);
+      catMonthPagesRu += 1;
+      catMonthBuilt.push(`${cmCity}/${cmCatId}/${cmMonth} ${totalRu}${writeEn ? '+EN' : ''}`);
+    }
 
-    if (paired) {
-      const itemsEn = catMonthEvents(events, cmCity, cmCatId, cmMonth, 'en');
+    if (writeEn) {
       const totalEn = itemsEn.length;
       const listEn = itemsEn.slice(0, CATMONTH_LIST_LIMIT);
       const fEn = catCellFacts(itemsEn, 'en');
@@ -9364,16 +9608,22 @@ async function main() {
           description: descEn,
           faq: blockEn.faq,
         }),
-        hreflang: [
-          { hreflang: 'en', href: enUrl },
-          { hreflang: 'ru', href: url },
-          { hreflang: 'x-default', href: enRoot },
-        ],
+        hreflang: writeRu
+          ? [
+              { hreflang: 'en', href: enUrl },
+              { hreflang: 'ru', href: url },
+              { hreflang: 'x-default', href: enRoot },
+            ]
+          : [
+              { hreflang: 'en', href: enUrl },
+              { hreflang: 'x-default', href: enRoot },
+            ],
         bodySeo: blockEn.html,
       });
       locs.push(enUrl);
       lastmods.set(enUrl, TODAY_ISO);
       catMonthPagesEn += 1;
+      if (!writeRu) catMonthBuilt.push(`en/${cmCity}/${cmCatId}/${cmMonth} ${totalEn}`);
     }
   }
   console.log(

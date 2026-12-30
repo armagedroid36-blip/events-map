@@ -30,6 +30,7 @@ import {
   categoryMonthTitle,
   categoryMonthWindow,
   cellFacts,
+  monthGlance,
   shortText,
   venueOf,
 } from '../lib/categoryPages';
@@ -40,6 +41,8 @@ const CATMONTH_MIN_EVENTS = 3;
 const CATMONTH_LIST_LIMIT = 50;
 // длина фрагмента описания в строке списка (как в статике)
 const CATMONTH_DESC_CHARS = 240;
+// «Главное о месяце» — только для ячеек не больше этого числа событий (как в статике)
+const CATMONTH_GLANCE_MAX = 6;
 
 function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
@@ -151,10 +154,16 @@ export default function CityCategoryMonth({
   const dates = [...new Set(items.map((i) => i.date).filter(Boolean))].sort();
   const intro = categoryMonthIntro(cat, path, lang, f, monthKey, list.length, total, dates);
   const faq = categoryMonthFaq(cat, path, lang, f, monthKey, dates);
+  // «Главное о месяце» — только для небольших ячеек (≤ CATMONTH_GLANCE_MAX),
+  // как в статике catMonthPageHtml.
+  const showGlance = items.length <= CATMONTH_GLANCE_MAX;
+  const glance = showGlance ? monthGlance(lang, monthKey, items, f, path, categoryId) : '';
+  const glanceTitle = en
+    ? `${categoryMonthLabel(monthKey, 'en')} at a glance`
+    : `Главное о ${categoryMonthLabel(monthKey, 'ru', 'prep')}`;
   const truncated = total > list.length;
   const catHref = `${en ? '/en' : ''}/${path}/${categoryId}/`;
   const hubHref = `${en ? '/en' : ''}/${path}/`;
-  const monthHref = `${en ? '/en' : ''}/${path}/${monthKey}/`;
 
   return (
     <div className="flex min-h-screen flex-col bg-white">
@@ -185,7 +194,20 @@ export default function CityCategoryMonth({
           {en ? `Events: ${catName}, ${monthText}` : `События: ${catName} в ${monthText}`}
         </h2>
         <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-gray-700">
-          {list.map(({ ev, date }) => {
+          {(() => {
+            // Описание — один раз на уникальное событие (как в статике): у повторов
+            // серии (одно название несколько раз в месяце, в т.ч. разными id) —
+            // только дата/время, название, цена и площадка.
+            const descSeen = new Set<string>();
+            const seriesNorm = (x: string) =>
+              String(x ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+            const titleCount = new Map<string, number>();
+            for (const { ev: e0 } of list) {
+              const t0 = en ? e0.title_en || e0.title || '' : e0.title_ru || e0.title || e0.title_en || '';
+              const k0 = seriesNorm(t0);
+              if (k0) titleCount.set(k0, (titleCount.get(k0) || 0) + 1);
+            }
+            return list.map(({ ev, date }) => {
             const href = eventPageHref(ev, lang) || '#';
             const name =
               en
@@ -193,13 +215,23 @@ export default function CityCategoryMonth({
                 : ev.title_ru || ev.title || ev.title_en || '';
             const price = priceText(ev, en);
             // Реальные данные события в строке списка (как в статике
-            // catMonthPageHtml): площадка и фрагмент описания до 180 знаков.
+            // catMonthPageHtml): площадка и фрагмент описания (240 знаков).
             // Порядок тот же: дата — ссылка — цена — площадка — описание.
             const venue = venueOf(ev, lang);
-            const descText = shortText(
-              en ? ev.description_en || ev.description || '' : ev.description_ru || ev.description || '',
-              CATMONTH_DESC_CHARS,
-            );
+            const rawDesc = en
+              ? ev.description_en || ev.description || ''
+              : ev.description_ru || ev.description || '';
+            const descKey = rawDesc.replace(/\s+/g, ' ').trim();
+            const titleKey = seriesNorm(name);
+            const isSeries = (titleCount.get(titleKey) || 0) >= 2;
+            const linkName = name;
+            const firstOccurrence =
+              !isSeries && !descSeen.has(String(ev.id)) && (!descKey || !descSeen.has('t:' + descKey));
+            if (firstOccurrence) {
+              descSeen.add(String(ev.id));
+              if (descKey) descSeen.add('t:' + descKey);
+            }
+            const descText = firstOccurrence ? shortText(rawDesc, CATMONTH_DESC_CHARS) : '';
             const startTime = typeof ev.start_time === 'string' ? ev.start_time.slice(0, 5) : '';
             return (
               <li key={ev.id}>
@@ -209,15 +241,22 @@ export default function CityCategoryMonth({
                 </time>
                 {' — '}
                 <a href={href} className="underline">
-                  {name}
+                  {linkName}
                 </a>
                 {price ? ` — ${price}` : ''}
                 {venue ? ` — ${venue}` : ''}
                 {descText ? ` — ${descText}` : ''}
               </li>
             );
-          })}
+            });
+          })()}
         </ul>
+        {showGlance && (
+          <>
+            <h2 className="mt-5 text-base font-semibold text-gray-900">{glanceTitle}</h2>
+            <p className="seo-catmonth-glance mt-3 text-sm leading-relaxed text-gray-700">{glance}</p>
+          </>
+        )}
         {truncated && (
           <p className="seo-catmonth-more mt-3 text-sm text-gray-700">
             {en
@@ -233,7 +272,7 @@ export default function CityCategoryMonth({
             {catName} {loc}
           </a>
           {' · '}
-          <a href={monthHref} className="underline">
+          <a href={`${en ? '/en' : ''}/${path}/${monthKey}/`} className="underline">
             {en ? categoryMonthLabel(monthKey, 'en') : categoryMonthLabel(monthKey, 'ru', 'cap')}
           </a>
           {' · '}
