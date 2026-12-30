@@ -282,13 +282,24 @@ async function main() {
       const place = ldPlace(ev);
       const rawName = decodeEntities(String(ev.name || ''));
       // «Nha Trang · 2027 NAVAI Concert | Lotus Arena» → название без города/площадки
+      // Имя у trip.com бывает «<Город> | <Событие> | <Город/площадка>» (b4548fff: «Da Nang | 2027
+      // <Xuan Gan Ket – Tet Se Chia> Concert | Da Nang»). Раньше брался первый сегмент и карточка
+      // получала заголовок «Da Nang». Если первый сегмент — ТОЛЬКО имя города, берём средний.
       let title = rawName;
-      const cut = title.indexOf('|');
-      if (cut > 0) {
-        const tail = title.slice(cut + 1).trim();
-        title = title.slice(0, cut).trim();
-        // «Da Nang, Vietnam · 2027 Da Nang Concert» — оставляем как есть
-        if (tail && !place.name) place.name = tail;
+      const parts = rawName.split('|').map((s) => s.trim()).filter(Boolean);
+      const CITY_ONLY = /^(?:Da Nang(?:, Vietnam)?|Danang|Nha Trang(?:, Vietnam)?|Hoi An(?:, Vietnam)?)$/i;
+      if (parts.length >= 3 && CITY_ONLY.test(parts[0])) {
+        title = parts[1];
+        const venuePart = parts[parts.length - 1];
+        if (venuePart && !CITY_ONLY.test(venuePart) && !place.name) place.name = venuePart;
+      } else {
+        const cut = title.indexOf('|');
+        if (cut > 0) {
+          const tail = title.slice(cut + 1).trim();
+          title = title.slice(0, cut).trim();
+          // «Da Nang, Vietnam · 2027 Da Nang Concert» — оставляем как есть
+          if (tail && !place.name) place.name = tail;
+        }
       }
       title = title.replace(/^(?:Da Nang, Vietnam|Da Nang|Danang|Nha Trang)\s*·\s*/i, '').trim();
       title = cleanCardText(stripInvisible(title)).slice(0, 200);
