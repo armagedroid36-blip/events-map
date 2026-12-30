@@ -15,6 +15,7 @@ import { stripInvisible } from './text-safe.mjs';
 import { cleanEndTime } from './end-time-guard.mjs';
 import { cleanStartTime } from './start-time-stub.mjs';
 import { recurrenceOf } from './bali-recurrence.mjs';
+import { seriesRefreshPatch } from './bali-series-refresh.mjs';
 import { cardAddressBali } from './bali-address.mjs';
 import { cleanCurrency } from './currency.mjs';
 import { usableImages } from './lib/image-usable.mjs';
@@ -396,7 +397,7 @@ async function existingKeys() {
   try {
     // Постранично: PostgREST отдаёт максимум 1000 строк на запрос, иначе ключи
     // части событий не загружаются и те же карточки вставляются заново.
-    data = await selectAll(db, 'events', 'title, start_date, website, status, city, address, lat, lng');
+    data = await selectAll(db, 'events', 'title, start_date, end_date, start_time, end_time, recurrence, website, status, city, address, lat, lng, id');
   } catch (e) {
     console.error('Ошибка чтения дублей:', e.message);
     return { seen: new Set(), liveWebsites: [], liveFeed: [], districtRegistry: new Map() };
@@ -407,7 +408,7 @@ async function existingKeys() {
   for (const e of data || []) {
     seen.add(normKey(e.title, e.start_date));
     if ((e.status === 'active' || e.status === 'moderation') && e.website) {
-      liveWebsites.push({ website: e.website, start_date: e.start_date });
+      liveWebsites.push({ id: e.id, website: e.website, start_date: e.start_date, end_date: e.end_date, start_time: e.start_time, end_time: e.end_time, recurrence: e.recurrence });
       if (/baliforum\.ru\/events\//.test(e.website) && typeof e.lat === 'number' && typeof e.lng === 'number') {
         liveFeed.push({ title: e.title, start_date: e.start_date, lat: e.lat, lng: e.lng, website: e.website });
       }
@@ -424,6 +425,7 @@ async function existingKeys() {
 async function main() {
   const { seen, liveWebsites, liveFeed, districtRegistry } = await existingKeys();
   let inserted = 0;
+  let refreshed = 0;
   let skipped = 0;
 
   outer:
@@ -484,6 +486,36 @@ async function main() {
           Math.abs((new Date(startDate) - new Date(w.start_date)) / 86400000) <= 60,
       );
       if (twinSite) {
+        // ВЕТКА REFRESH (запуск 1892, корень «recurrence-зомби» 1891): тот же слаг уже
+        // в базе, но у серии даты застыли от первого сбора — ленты eventDates ушли
+        // вперёд, а карточка осталась на старых. Обновляем ТОЛЬКО даты/правило
+        // (start_date/end_date/время/recurrence), текст/пин/адрес не трогаем.
+        if (twinSite.website === website) {
+          const feedRec = recurrenceOf(
+            (ev.eventDates || []).map((d) => String(d.startAt || '').slice(0, 10)).filter((d) => d >= startDate),
+          );
+          const patch = seriesRefreshPatch(twinSite, {
+            start_date: startDate,
+            end_date: endDateOf(when),
+            recurrence: feedRec,
+            start_time: cleanStartTime(when.raw.startAt),
+            end_time: when.raw.endAt ? when.raw.endAt.slice(11, 16) : null,
+          });
+          if (patch) {
+            if (DRY_RUN) {
+              console.log(`  [refresh-dry] «${title.slice(0, 40)}»: ${JSON.stringify(patch)}`);
+              refreshed++;
+            } else {
+              const { error } = await db.from('events').update(patch).eq('id', twinSite.id);
+              if (error) {
+                console.error(`  Ошибка refresh «${title.slice(0, 40)}»: ${error.message}`);
+              } else {
+                refreshed++;
+                console.log(`  [refresh] «${title.slice(0, 40)}» → ${patch.start_date || twinSite.start_date}${patch.end_date ? '–' + patch.end_date : ''}`);
+              }
+            }
+          }
+        }
         skipped++;
         continue;
       }
@@ -659,7 +691,7 @@ async function main() {
     }
   }
 
-  console.log(`Готово: добавлено ${inserted}, пропущено дублей ${skipped}.`);
+  console.log(`Готово: добавлено ${inserted}, пропущено дублей ${skipped}${refreshed ? `, даты серий обновлено ${refreshed}` : ''}.`);
 }
 
 // Импорт модуля (юнит-проверки, фикс-скрипты) не должен запускать полный сбор:
