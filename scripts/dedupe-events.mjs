@@ -30,6 +30,7 @@ import { createClient } from '@supabase/supabase-js';
 import { selectAll, countRows } from './db-rows.mjs';
 import * as liveDupe from './live-dupe-key.mjs';
 import { cnWindowDupeOf } from './cn-interval-dupe.mjs';
+import { cnSameDateDupeOf } from './cn-samedate-dupe.mjs';
 
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
 const SERVICE_ROLE = process.env.SUPABASE_SERVICE_ROLE;
@@ -132,11 +133,17 @@ function filledScore(e) {
  *  публика не видит. Поля проигравших не теряются — их переносит enrich(). */
 const STATUS_KEEPER_RANK = { active: 0, moderation: 1, needs_changes: 2, rejected: 3, archived: 4 };
 
-function pickKeeper(rows) {
+function pickKeeper(rows, preferIds) {
   return [...rows].sort((a, b) => {
     const ra = STATUS_KEEPER_RANK[a.status] ?? 9;
     const rb = STATUS_KEEPER_RANK[b.status] ?? 9;
     if (ra !== rb) return ra - rb;
+    // Канон пары «bz↔CN один день» (блок 6): оставляем bz-карточку (она с площадкой).
+    if (preferIds && preferIds.size) {
+      const pa = preferIds.has(a.id) ? 0 : 1;
+      const pb = preferIds.has(b.id) ? 0 : 1;
+      if (pa !== pb) return pa - pb;
+    }
     // Канон пары «bz-интервал ↔ CN-окно» — интервальная bz-карточка: она одна
     // несёт всё событие целиком (1917/1919: каноном оставляли именно её).
     const ia = /cyprus\.bz/.test(String(a.website || '')) && a.end_date ? 0 : 1;
@@ -276,13 +283,29 @@ function buildGroups(rows) {
     }
   }
 
+  // 6) кросс-источниковый дубль bz↔CN на ОДНОМ дне (замер 1921/1922, эталон 1919):
+  //    у одной адрес-заглушка «Город, Кипр», названия слегка разные, билетной
+  //    ссылки в базе нет — правило cnSameDateDupeOf (одна дата+город+время,
+  //    заглушка адреса хотя бы у одной, >=1 общее редкое слово названия).
+  const sameDayEdges = [];
+  const bzAll = rows.filter((r) => /cyprus\.bz/.test(String(r.website || '')));
+  for (const bz of bzAll) {
+    for (const cn of cnRows) {
+      if (find(bz.id) === find(cn.id)) continue;
+      const res = cnSameDateDupeOf(bz, cn);
+      if (res.dupe && union(bz, cn, 'bz↔CN один день')) {
+        sameDayEdges.push({ a: bz, b: cn, common: res.common });
+      }
+    }
+  }
+
   const groups = new Map();
   for (const e of rows) {
     const root = find(e.id);
     if (!groups.has(root)) groups.set(root, []);
     groups.get(root).push(e);
   }
-  return { groups: [...groups.values()].filter((g) => g.length > 1), rules, coordsEdges, seriesEdges, liveEdges, intervalEdges };
+  return { groups: [...groups.values()].filter((g) => g.length > 1), rules, coordsEdges, seriesEdges, liveEdges, intervalEdges, sameDayEdges };
 }
 
 async function archive(ids) {
@@ -493,7 +516,10 @@ async function main() {
   console.log(`Строк в events: ${total}. Карточек в статусах ${STATUSES.join('/')}: ${rows.length}${DRY_RUN ? ' (DRY_RUN: только отчёт)' : ''}`);
   console.log(`Статусы: ${STATUSES.map((s) => `${s}=${byStatus[s] || 0}`).join(', ')}`);
 
-  const { groups, rules, coordsEdges, seriesEdges, liveEdges, intervalEdges } = buildGroups(rows);
+  const { groups, rules, coordsEdges, seriesEdges, liveEdges, intervalEdges, sameDayEdges } = buildGroups(rows);
+  // Канон пары «bz↔CN один день» (блок 6) — карточка Cyprus.BZ: она несёт
+  // название площадки и адрес, а у CN адрес-заглушка «Город, Кипр» (эталон 1919).
+  const preferBz = new Set(sameDayEdges.map((e) => e.a.id));
 
   const idsToArchive = [];
   const extraGroups = [];
@@ -508,7 +534,7 @@ async function main() {
   // решение (восстановить канон) принимает свип/человек, а не дедуп.
   const LIVE_STATUSES = new Set(['active', 'moderation']);
   for (const g of groups) {
-    const keeper = pickKeeper(g);
+    const keeper = pickKeeper(g, preferBz);
     if (!g.some((e) => LIVE_STATUSES.has(e.status))) {
       deadGroups.push({ g, keeper });
       continue;
@@ -531,10 +557,12 @@ async function main() {
   console.log(`  из них склеено по перекрытию расписания: ${seriesEdges.length} связок`);
   console.log(`  из них склеено как живой дубль (разные URL/перевод): ${liveEdges.length} связок`);
   console.log(`  из них склеено как CN-окно внутри bz-интервала: ${intervalEdges.length} связок`);
+  console.log(`  из них склеено как bz↔CN один день (общее слово названия): ${sameDayEdges.length} связок`);
   for (const e of coordsEdges) console.log(`    место ~${e.d} м: ${short(e.a)} ↔ ${short(e.b)}`);
   for (const e of seriesEdges) console.log(`    расписание ${e.overlap.join(',')}: ${short(e.a)} ↔ ${short(e.b)}`);
   for (const e of liveEdges) console.log(`    живой дубль (${e.rule}): ${short(e.a)} ↔ ${short(e.b)}`);
   for (const e of intervalEdges) console.log(`    CN-окно в bz-интервале (${e.m} м, ${e.common.join(',')}): ${short(e.a)} ↔ ${short(e.b)}`);
+  for (const e of sameDayEdges) console.log(`    bz↔CN один день (${e.common.join(',')}): ${short(e.a)} ↔ ${short(e.b)}`);
   console.log(`  Групп БЕЗ живой карточки (не трогаем, нужен свип/восстановление): ${deadGroups.length}`);
   for (const d of deadGroups) for (const e of d.g) console.log(`    мёртвая группа: ${short(e)}`);
 
@@ -551,7 +579,7 @@ async function main() {
     console.log('');
     console.log('Примеры групп:');
     for (const g of examples) {
-      const keeper = pickKeeper(g);
+      const keeper = pickKeeper(g, preferBz);
       console.log(`  «${String(keeper.title).slice(0, 50)}» ${keeper.start_date} ${keeper.city || '—'}`);
       for (const r of g) {
         console.log(`    ${r.id === keeper.id ? 'ОСТАВЛЕН ' : 'архив    '} ${short(r)} создано ${r.created_at} заполнено=${filledScore(r)}`);
