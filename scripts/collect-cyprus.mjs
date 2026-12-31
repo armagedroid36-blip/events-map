@@ -1609,6 +1609,11 @@ async function bzVenueGeo(html, pageUrl = '', venueName = '') {
     } catch { /* ниже вернём null */ }
   }
   if (!slug) return null;
+  return bzVenuePageGeo(slug);
+}
+// Точка площадки по слагу: JSON-LD её страницы bz. Кэш на прогон.
+async function bzVenuePageGeo(slug) {
+  if (!slug) return null;
   if (BZ_VENUE_GEO.has(slug)) return BZ_VENUE_GEO.get(slug);
   let out = null;
   try {
@@ -1925,8 +1930,26 @@ const BZ_CITY_PAGES = [
   ['famagusta', 'Фамагуста'],
 ];
 
+// Афиша города bz (/events/<город>): в JSON-LD списка geo НЕТ, поэтому все карточки
+// оттуда садились на центровую константу города (класс 31.12.2026: «Queen of Soul & Motown»,
+// Octagon в 7.8 км от Фамагусты). Зато HTML карточки списка несёт ссылку на СВОЮ площадку
+// (`<h3>название</h3><p data-public-event-card-location="true">…<a href="/venue/<слаг>">`),
+// а в JSON-LD страницы площадки лежат latitude/longitude. Возвращает Map(название → слаг).
+function bzCityVenueSlugs(html) {
+  const out = new Map();
+  const s = String(html || '');
+  const re = /<h3[^>]*>([\s\S]*?)<\/h3>\s*<p[^>]*data-public-event-card-location="true"[^>]*>([\s\S]*?)<\/p>/gi;
+  for (const m of s.matchAll(re)) {
+    const title = decodeEntities(m[1].replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
+    const slug = (m[2].match(/\/venue\/([a-z0-9_-]+)/i) || [])[1];
+    if (title && slug) out.set(title.toLowerCase(), slug.toLowerCase());
+  }
+  return out;
+}
 async function collectCyprusBzCities(seen, budget, bzPages = new Set()) {
   const deadline = Date.now() + BUDGET.cyprusbzCities;
+  const MAX_CITY_VENUE_LOOKUPS = 12;
+  let cityVenueLookups = 0;
   let added = 0;
   console.log('Собираю: Cyprus.BZ, афиши городов Восточного Кипра...');
   for (const [slug, cityRuName] of BZ_CITY_PAGES) {
@@ -1939,6 +1962,7 @@ async function collectCyprusBzCities(seen, budget, bzPages = new Set()) {
       continue;
     }
     const events = jsonLdEvents(html);
+    const venueSlugs = bzCityVenueSlugs(html);
     let cityAdded = 0;
     for (const ev of events) {
       if (added >= budget || cityAdded >= 10) break;
@@ -1959,6 +1983,20 @@ async function collectCyprusBzCities(seen, budget, bzPages = new Set()) {
       const loc = ev.location || {};
       const locality = loc.address?.addressLocality || '';
       const place = loc.name || '';
+      // Пин площадки: geo списка (если есть) → страница площадки по ссылке из карточки HTML.
+      let placeGeo = null;
+      const geo = loc.geo || {};
+      const geoLat = parseFloat(geo.latitude);
+      const geoLng = parseFloat(geo.longitude);
+      if (cyBboxOk(geoLat, geoLng)) placeGeo = { lat: geoLat, lng: geoLng };
+      if (!placeGeo && cityVenueLookups < MAX_CITY_VENUE_LOOKUPS && Date.now() < deadline) {
+        const vSlug = venueSlugs.get(String(title).toLowerCase());
+        if (vSlug) {
+          cityVenueLookups++;
+          placeGeo = await bzVenuePageGeo(vSlug);
+          if (placeGeo) console.log(`  [гео-города] ${vSlug}: ${placeGeo.lat},${placeGeo.lng} — ${title.slice(0, 40)}`);
+        }
+      }
       const photos = cleanPhotoList(
         (Array.isArray(ev.image) ? ev.image : [ev.image]).map((i) => (typeof i === 'string' ? i : i?.url)),
       ).slice(0, 3);
@@ -1980,6 +2018,8 @@ async function collectCyprusBzCities(seen, budget, bzPages = new Set()) {
         ),
         cityEn: locality || slug,
         venue: place,
+        lat: placeGeo ? placeGeo.lat : undefined,
+        lng: placeGeo ? placeGeo.lng : undefined,
         address: cardAddress([place, locality], `${cityRuName}, Кипр`),
         website: ev.url || `https://cyprus.bz/events/${slug}`,
         photos,
@@ -2032,7 +2072,7 @@ async function main() {
   );
 }
 
-export { jsonLdEvents, canonBzPage, bzSeriesPagesFrom, bzPageSkip, cnCoverBySlug, cnPhotosFor, geoQueryParts, bzCountryOnlyLocation, placeFromDescription, geocodePlaceHint, countryFieldFallback, haversineKm, isCountryCentroid, isCoarsePin, cardAddress, titleVillageCandidates, titleVillageAccept, TITLE_GEO_BUDGET, cityRu, CY_CITIES, nearestCity, bzStaleEntry, bzStaleHit };
+export { jsonLdEvents, canonBzPage, bzSeriesPagesFrom, bzPageSkip, cnCoverBySlug, cnPhotosFor, geoQueryParts, bzCountryOnlyLocation, placeFromDescription, geocodePlaceHint, countryFieldFallback, haversineKm, isCountryCentroid, isCoarsePin, cardAddress, titleVillageCandidates, titleVillageAccept, TITLE_GEO_BUDGET, cityRu, CY_CITIES, nearestCity, bzStaleEntry, bzStaleHit, bzCityVenueSlugs };
 
 // Модуль можно импортировать (скрипты проверки) — тогда сбор не запускается.
 const isDirectRun = /collect-cyprus\.mjs$/.test((process.argv[1] || '').replace(/\\/g, '/'));
