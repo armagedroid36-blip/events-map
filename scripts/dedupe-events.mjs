@@ -29,6 +29,7 @@ import { isQuotaError, quotaSkip } from './lib/quota.mjs'; // 402 по квот�
 import { createClient } from '@supabase/supabase-js';
 import { selectAll, countRows } from './db-rows.mjs';
 import * as liveDupe from './live-dupe-key.mjs';
+import { cnWindowDupeOf } from './cn-interval-dupe.mjs';
 
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
 const SERVICE_ROLE = process.env.SUPABASE_SERVICE_ROLE;
@@ -136,6 +137,11 @@ function pickKeeper(rows) {
     const ra = STATUS_KEEPER_RANK[a.status] ?? 9;
     const rb = STATUS_KEEPER_RANK[b.status] ?? 9;
     if (ra !== rb) return ra - rb;
+    // Канон пары «bz-интервал ↔ CN-окно» — интервальная bz-карточка: она одна
+    // несёт всё событие целиком (1917/1919: каноном оставляли именно её).
+    const ia = /cyprus\.bz/.test(String(a.website || '')) && a.end_date ? 0 : 1;
+    const ib = /cyprus\.bz/.test(String(b.website || '')) && b.end_date ? 0 : 1;
+    if (ia !== ib) return ia - ib;
     const ca = a.created_at || '';
     const cb = b.created_at || '';
     if (ca !== cb) return ca < cb ? -1 : 1;
@@ -250,13 +256,33 @@ function buildGroups(rows) {
     }
   }
 
+  // 5) CN-окно внутри живой bz-карточки-интервала (замер 1917, 31.12.2026):
+  //    агрегатор Cyprus Now режет длинное событие (ярмарка/фестиваль/выставка)
+  //    на окна по 2-5 дней, а Cyprus.BZ держит его одним интервалом. Названия
+  //    на разных языках, даты и адреса разные — ключи слепы. Правило требует
+  //    ТРИ признака (окно внутри интервала >=2 дн + пин <=100 м + общее
+  //    содержательное слово названия): один радиус без темы даёт ложные
+  //    (у музея Византии в 195 м — чужие выставки).
+  const intervalEdges = [];
+  const bzIntervals = rows.filter((r) => /cyprus\.bz/.test(String(r.website || '')) && r.end_date && r.start_date);
+  const cnRows = rows.filter((r) => /cyprusnow\.app/.test(String(r.website || '')));
+  for (const bz of bzIntervals) {
+    for (const cn of cnRows) {
+      if (find(bz.id) === find(cn.id)) continue;
+      const res = cnWindowDupeOf(bz, cn);
+      if (res.dupe && union(bz, cn, 'CN-окно в bz-интервале')) {
+        intervalEdges.push({ a: bz, b: cn, common: res.common, m: res.m });
+      }
+    }
+  }
+
   const groups = new Map();
   for (const e of rows) {
     const root = find(e.id);
     if (!groups.has(root)) groups.set(root, []);
     groups.get(root).push(e);
   }
-  return { groups: [...groups.values()].filter((g) => g.length > 1), rules, coordsEdges, seriesEdges, liveEdges };
+  return { groups: [...groups.values()].filter((g) => g.length > 1), rules, coordsEdges, seriesEdges, liveEdges, intervalEdges };
 }
 
 async function archive(ids) {
@@ -467,7 +493,7 @@ async function main() {
   console.log(`Строк в events: ${total}. Карточек в статусах ${STATUSES.join('/')}: ${rows.length}${DRY_RUN ? ' (DRY_RUN: только отчёт)' : ''}`);
   console.log(`Статусы: ${STATUSES.map((s) => `${s}=${byStatus[s] || 0}`).join(', ')}`);
 
-  const { groups, rules, coordsEdges, seriesEdges, liveEdges } = buildGroups(rows);
+  const { groups, rules, coordsEdges, seriesEdges, liveEdges, intervalEdges } = buildGroups(rows);
 
   const idsToArchive = [];
   const extraGroups = [];
@@ -504,9 +530,11 @@ async function main() {
   console.log(`  из них склеено по месту (координаты): ${coordsEdges.length} связок`);
   console.log(`  из них склеено по перекрытию расписания: ${seriesEdges.length} связок`);
   console.log(`  из них склеено как живой дубль (разные URL/перевод): ${liveEdges.length} связок`);
+  console.log(`  из них склеено как CN-окно внутри bz-интервала: ${intervalEdges.length} связок`);
   for (const e of coordsEdges) console.log(`    место ~${e.d} м: ${short(e.a)} ↔ ${short(e.b)}`);
   for (const e of seriesEdges) console.log(`    расписание ${e.overlap.join(',')}: ${short(e.a)} ↔ ${short(e.b)}`);
   for (const e of liveEdges) console.log(`    живой дубль (${e.rule}): ${short(e.a)} ↔ ${short(e.b)}`);
+  for (const e of intervalEdges) console.log(`    CN-окно в bz-интервале (${e.m} м, ${e.common.join(',')}): ${short(e.a)} ↔ ${short(e.b)}`);
   console.log(`  Групп БЕЗ живой карточки (не трогаем, нужен свип/восстановление): ${deadGroups.length}`);
   for (const d of deadGroups) for (const e of d.g) console.log(`    мёртвая группа: ${short(e)}`);
 
