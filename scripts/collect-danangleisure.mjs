@@ -223,6 +223,44 @@ function isHoiAn(...parts) {
   return /hoi ?an|hội ?an|hoian/.test(s);
 }
 
+// ===== Гейт «геокодер вернул площадку» (класс 1907: 11 разных площадок на центре) =====
+// Nominatim по имени/адресу отдаёт и НЕ площадки: дороги (highway), границы (boundary),
+// центроиды городов/районов (place), реки (waterway). Такая точка — не место события.
+// Плюс точка обязана называть хоть одно слово запроса (иначе это чужой POI: по «Piano Piano»
+// геокодер нашёл музыкальную школу «Uri Piano»).
+const GEO_REJECT_CATEGORY = new Set(['highway', 'boundary', 'place', 'waterway', 'railway', 'route']);
+const GEO_STOP_TOKENS = new Set(['da', 'nang', 'vietnam', 'viet', 'nam', 'street', 'st', 'ward', 'pho', 'duong', 'road', 'city', 'tinh', 'thanh', 'quan', 'huyen', 'tp', 'the', 'and']);
+
+function geoNoDiacritics(s) {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
+}
+
+function geoNameTokens(s) {
+  return geoNoDiacritics(s).split(/[^a-z0-9]+/).filter((t) => t.length >= 3 && !GEO_STOP_TOKENS.has(t));
+}
+
+/** Годится ли попадание Nominatim как площадка события (чистая функция, юнит dot-dl-geo-venue-check). */
+export function geoHitIsVenue(hit, query) {
+  if (!hit) return false;
+  const cat = String(hit.category || hit.class || '').toLowerCase();
+  if (GEO_REJECT_CATEGORY.has(cat)) return false;
+  const words = geoNoDiacritics(hit.display_name || hit.name || '').split(/[^a-z0-9]+/).filter(Boolean);
+  const toks = geoNameTokens(query);
+  if (!toks.length) return true; // судить нечем — доверяем геокодеру
+  // сколько раз слово встречается в запросе — столько же (до 2) должно быть в названии точки:
+  // «Piano Piano» не примет POI «Uri Piano» (там piano один раз)
+  const needById = new Map();
+  for (const t of toks) {
+    const n = toks.filter((x) => x === t).length;
+    needById.set(t, Math.min(2, n));
+  }
+  for (const [t, need] of needById) {
+    const have = words.filter((w) => w === t || w.startsWith(t)).length;
+    if (have >= need) return true;
+  }
+  return false;
+}
+
 /** Координаты площадки: Nominatim по адресу/названию, только рядом с Данангом. */
 async function geocodePlace(name, address) {
   const queries = [];
@@ -248,6 +286,7 @@ async function geocodePlace(name, address) {
         if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
         // только окрестности Дананга (иначе — мусор геокодера)
         if (Math.abs(lat - CITY_CENTER.lat) > 0.8 || Math.abs(lng - CITY_CENTER.lng) > 0.8) continue;
+        if (!geoHitIsVenue(hit, q)) continue; // дорога/граница/центроид города или чужой POI — не площадка
         return { lat, lng };
       } finally {
         clearTimeout(timer);
@@ -301,7 +340,7 @@ async function main() {
   console.log(`  страниц событий с ${since}: ${pages.length}`);
   if (!pages.length) { console.log('Готово: добавлено 0 (список пуст)'); return; }
 
-  let inserted = 0, updated = 0, skipped = 0, past = 0, hoiAn = 0, scanned = 0, noDate = 0, errorList = 0;
+  let inserted = 0, updated = 0, skipped = 0, past = 0, hoiAn = 0, scanned = 0, noDate = 0, errorList = 0, centerPin = 0;
   let lastYield = 0;
   for (const p of pages) {
     if (scanned >= PAGES_MAX) break;
@@ -344,6 +383,7 @@ async function main() {
     const photo = ldImage(ev, html);
     const geo = addressText ? await geocodePlace(place.name, place.addr) : null;
     const pin = geo || CITY_CENTER;
+    if (!geo) centerPin++;
 
     const row = {
       title,
@@ -393,7 +433,7 @@ async function main() {
   }
 
   const mins = ((Date.now() - started) / 60000).toFixed(1);
-  console.log(`Готово: добавлено ${inserted}, пропущено дублей ${skipped}, страниц прочитано ${scanned}, прошедших ${past}, Хойан ${hoiAn}, без даты ${noDate}, ошибок ${errorList} (${mins} мин)`);
+  console.log(`Готово: добавлено ${inserted}, пропущено дублей ${skipped}, страниц прочитано ${scanned}, прошедших ${past}, Хойан ${hoiAn}, без даты ${noDate}, ошибок ${errorList}, пин на центре (фолбэк) ${centerPin} (${mins} мин)`);
 }
 
 const isDirectRun = /collect-danangleisure\.mjs$/.test((process.argv[1] || '').replace(/\\/g, '/'));
