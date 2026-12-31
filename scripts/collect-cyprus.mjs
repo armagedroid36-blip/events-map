@@ -527,6 +527,32 @@ function geoQueryParts(src, countryWords = ['cyprus', 'кипр', 'κύπρος'
 }
 
 /**
+ * Запрос геокодера содержит ТОЛЬКО объявленный город (см. класс 31.12.2026):
+ * `venue` пуст, а все части запроса — токены имени города/страны. Геокодер в
+ * таком запросе площадку не ищет, он отдаёт узел города, который у Nominatim
+ * бывает в другой части города (Никосия → 35.1746503,33.3638783, Lefkoşa).
+ * Таким карточкам пин = центровая константа города (CY_CITIES).
+ */
+function geoQueryCityOnly(src, parts = geoQueryParts(src).parts) {
+  if (String(src.venue || '').trim()) return false;
+  if (!Array.isArray(parts) || !parts.length) return false;
+  const countryW = ['cyprus', 'кипр', 'κύπρος', 'κυπρος', 'kypros'];
+  const tok = (s) =>
+    String(s || '')
+      .toLowerCase()
+      .split(/[^\p{L}]+/u)
+      .filter((t) => t.length >= 3);
+  const cityTok = new Set(
+    [...tok(src.city), ...tok(src.cityEn)].filter((t) => !countryW.includes(t)),
+  );
+  if (!cityTok.size) return false;
+  return parts.every((p) => {
+    const t = tok(p);
+    return t.length > 0 && t.every((x) => cityTok.has(x) || countryW.includes(x));
+  });
+}
+
+/**
  * Площадка, названная в ОПИСАНИИ записи («Location: Church Square, Kantou»,
  * «Место проведения: Церковная площадь, Канту»), когда поле `venue` пустое и
  * адрес пришёл уровня города.
@@ -990,7 +1016,17 @@ async function buildRow(src) {
         titleOk = true;
       }
     }
-    if (!titleOk) {
+    if (!titleOk && geoQueryCityOnly(src, geoParts)) {
+      // Класс 31.12.2026: у CN-карточек без venue и адресом уровня города
+      // («Никосия, Кипр») запрос к геокодеру = ТОЛЬКО название города, и
+      // Nominatim отдаёт узел place/city 35.1746503,33.3638783 (Lefkoşa, ~1.5 км
+      // от центра Никосии) — на этой точке стояли 7 живых карточек с разными
+      // city-wide событиями. Геокодер тут площадку не ищет; фолбэк — центровая
+      // константа объявленного города, как при пустом геокоде.
+      console.log(
+        `  [гео-город] запрос = только «${city}», пин по центру города: ${String(src.title || '').slice(0, 40)}`,
+      );
+    } else if (!titleOk) {
     const geo = await geocode([...geoParts, 'Cyprus'].join(', '));
     if (geo) {
       lat = geo.lat;
@@ -2072,7 +2108,7 @@ async function main() {
   );
 }
 
-export { jsonLdEvents, canonBzPage, bzSeriesPagesFrom, bzPageSkip, cnCoverBySlug, cnPhotosFor, geoQueryParts, bzCountryOnlyLocation, placeFromDescription, geocodePlaceHint, countryFieldFallback, haversineKm, isCountryCentroid, isCoarsePin, cardAddress, titleVillageCandidates, titleVillageAccept, TITLE_GEO_BUDGET, cityRu, CY_CITIES, nearestCity, bzStaleEntry, bzStaleHit, bzCityVenueSlugs };
+export { jsonLdEvents, canonBzPage, bzSeriesPagesFrom, bzPageSkip, cnCoverBySlug, cnPhotosFor, geoQueryParts, geoQueryCityOnly, bzCountryOnlyLocation, placeFromDescription, geocodePlaceHint, countryFieldFallback, haversineKm, isCountryCentroid, isCoarsePin, cardAddress, titleVillageCandidates, titleVillageAccept, TITLE_GEO_BUDGET, cityRu, CY_CITIES, nearestCity, bzStaleEntry, bzStaleHit, bzCityVenueSlugs };
 
 // Модуль можно импортировать (скрипты проверки) — тогда сбор не запускается.
 const isDirectRun = /collect-cyprus\.mjs$/.test((process.argv[1] || '').replace(/\\/g, '/'));
