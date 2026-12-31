@@ -20,17 +20,19 @@ import {
 import type { CityPath } from '../lib/address';
 import { nextOccurrenceDate } from '../lib/recurrence';
 import { eventHasEn, eventPageHref } from '../lib/slug';
-import { applyCategoryMonthMeta, enDate, ruDate } from '../lib/seo';
+import { applyCategoryMonthMeta } from '../lib/seo';
 import {
   categoryMonthFaq,
   categoryMonthDescription,
   categoryMonthH1,
+  categoryMonthHorizonKeys,
   categoryMonthIntro,
   categoryMonthLabel,
   categoryMonthTitle,
   categoryMonthWindow,
   cellFacts,
   monthGlance,
+  shortDay,
   shortText,
   venueOf,
 } from '../lib/categoryPages';
@@ -41,8 +43,6 @@ const CATMONTH_MIN_EVENTS = 3;
 const CATMONTH_LIST_LIMIT = 50;
 // длина фрагмента описания в строке списка (как в статике)
 const CATMONTH_DESC_CHARS = 240;
-// «Главное о месяце» — только для ячеек не больше этого числа событий (как в статике)
-const CATMONTH_GLANCE_MAX = 6;
 
 function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
@@ -154,10 +154,8 @@ export default function CityCategoryMonth({
   const dates = [...new Set(items.map((i) => i.date).filter(Boolean))].sort();
   const intro = categoryMonthIntro(cat, path, lang, f, monthKey, list.length, total, dates);
   const faq = categoryMonthFaq(cat, path, lang, f, monthKey, dates);
-  // «Главное о месяце» — только для небольших ячеек (≤ CATMONTH_GLANCE_MAX),
-  // как в статике catMonthPageHtml.
-  const showGlance = items.length <= CATMONTH_GLANCE_MAX;
-  const glance = showGlance ? monthGlance(lang, monthKey, items, f, path, categoryId) : '';
+  // «Главное о месяце» — ВСЕМ ячейкам, как в статике catMonthPageHtml.
+  const glance = monthGlance(lang, monthKey, items, f, path, categoryId);
   const glanceTitle = en
     ? `${categoryMonthLabel(monthKey, 'en')} at a glance`
     : `Главное о ${categoryMonthLabel(monthKey, 'ru', 'prep')}`;
@@ -199,6 +197,7 @@ export default function CityCategoryMonth({
             // серии (одно название несколько раз в месяце, в т.ч. разными id) —
             // только дата/время, название, цена и площадка.
             const descSeen = new Set<string>();
+            const seriesSeen = new Set<string>();
             const seriesNorm = (x: string) =>
               String(x ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
             const titleCount = new Map<string, number>();
@@ -206,6 +205,31 @@ export default function CityCategoryMonth({
               const t0 = en ? e0.title_en || e0.title || '' : e0.title_ru || e0.title || e0.title_en || '';
               const k0 = seriesNorm(t0);
               if (k0) titleCount.set(k0, (titleCount.get(k0) || 0) + 1);
+            }
+            // Названия, которые в этой ячейке встречаются и в другом месяце
+            // горизонта (crossTitles): описание не печатаем — как в статике
+            // catMonthCrossTitles (иначе один фрагмент идёт в двух месяцах).
+            const crossTitles = new Set<string>();
+            {
+              const months = new Map<string, Set<string>>();
+              const today0 = todayIso();
+              for (const mk0 of categoryMonthHorizonKeys()) {
+                const win0 = categoryMonthWindow(mk0);
+                if (!win0) continue;
+                for (const e0 of events || []) {
+                  if (cityPath(e0.city) !== path || e0.category_id !== categoryId) continue;
+                  if (en && !eventHasEn(e0)) continue;
+                  const d0 = nextOccurrenceDate(e0, today0);
+                  if (!d0 || d0 < win0.start || d0 > win0.end) continue;
+                  const t0 = en ? e0.title_en || e0.title || '' : e0.title_ru || e0.title || e0.title_en || '';
+                  const k0 = seriesNorm(t0);
+                  if (!k0) continue;
+                  const s0 = months.get(k0) || new Set<string>();
+                  s0.add(mk0);
+                  months.set(k0, s0);
+                }
+              }
+              for (const [k0, s0] of months) if (s0.size >= 2) crossTitles.add(k0);
             }
             return list.map(({ ev, date }) => {
             const href = eventPageHref(ev, lang) || '#';
@@ -223,10 +247,15 @@ export default function CityCategoryMonth({
               : ev.description_ru || ev.description || '';
             const descKey = shortText(rawDesc, CATMONTH_DESC_CHARS);
             const titleKey = seriesNorm(name);
-            const isSeries = (titleCount.get(titleKey) || 0) >= 2;
+            const crossMonth = crossTitles.has(titleKey);
+            const isSeries = (titleCount.get(titleKey) || 0) >= 2 || crossMonth;
+            const seriesRepeat = isSeries && seriesSeen.has(titleKey);
+            if (isSeries) seriesSeen.add(titleKey);
             const linkName = name;
+            // Описание: у серии внутри месяца — один раз, у повторов и у
+            // названий, встречающихся в другом месяце, — никогда (как в статике).
             const firstOccurrence =
-              !isSeries && !descSeen.has(String(ev.id)) && (!descKey || !descSeen.has('t:' + descKey));
+              !crossMonth && !seriesRepeat && !descSeen.has(String(ev.id)) && (!descKey || !descSeen.has('t:' + descKey));
             if (firstOccurrence) {
               descSeen.add(String(ev.id));
               if (descKey) descSeen.add('t:' + descKey);
@@ -235,28 +264,35 @@ export default function CityCategoryMonth({
             const startTime = typeof ev.start_time === 'string' ? ev.start_time.slice(0, 5) : '';
             return (
               <li key={ev.id}>
-                <time dateTime={date}>
-                  {en ? enDate(date) : ruDate(date)}
-                  {startTime ? `, ${startTime}` : ''}
-                </time>
-                {' — '}
-                <a href={href} className="underline">
-                  {linkName}
-                </a>
-                {price ? ` — ${price}` : ''}
+                {seriesRepeat ? (
+                  <a href={href} className="underline">
+                    <time dateTime={date}>
+                      {shortDay(date, lang)}
+                      {startTime ? `, ${startTime}` : ''}
+                    </time>
+                  </a>
+                ) : (
+                  <>
+                    <time dateTime={date}>
+                      {shortDay(date, lang)}
+                      {startTime ? `, ${startTime}` : ''}
+                    </time>
+                    {' — '}
+                    <a href={href} className="underline">
+                      {linkName}
+                    </a>
+                    {price ? ` — ${price}` : ''}
+                  </>
+                )}
                 {venue ? ` — ${venue}` : ''}
-                {descText ? ` — ${descText}` : ''}
+                {!seriesRepeat && descText ? ` — ${descText}` : ''}
               </li>
             );
             });
           })()}
         </ul>
-        {showGlance && (
-          <>
-            <h2 className="mt-5 text-base font-semibold text-gray-900">{glanceTitle}</h2>
-            <p className="seo-catmonth-glance mt-3 text-sm leading-relaxed text-gray-700">{glance}</p>
-          </>
-        )}
+        <h2 className="mt-5 text-base font-semibold text-gray-900">{glanceTitle}</h2>
+        <p className="seo-catmonth-glance mt-3 text-sm leading-relaxed text-gray-700">{glance}</p>
         {truncated && (
           <p className="seo-catmonth-more mt-3 text-sm text-gray-700">
             {en

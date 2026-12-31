@@ -5670,7 +5670,7 @@ function catVenueOf(ev, lang) {
   const raw = String(ev.address ?? '').split(',')[0]?.trim() ?? '';
   if (!raw) return '';
   if (lang === 'en' && CYRILLIC_RE.test(raw)) return '';
-  if (raw.length < 4 || raw.length > 28) return '';
+  if (raw.length < 4 || raw.length > 48) return '';
   if (/\d/.test(raw) || /[:()"°]/.test(raw) || raw.endsWith('.')) return '';
   if (!/[A-Za-z\u0400-\u04FF]/.test(raw)) return '';
   if (!/[A-ZА-ЯЁ]/.test(raw) || !/[a-zа-яё]/.test(raw)) return '';
@@ -6482,8 +6482,6 @@ const CATMONTH_LIST_LIMIT = 50;
 /** Длина фрагмента описания события в строке списка (батч 152/153): реальные
  *  данные снимают схожесть страниц с коротким списком (гейт 0.60 по набору). */
 const CATMONTH_DESC_CHARS = 240;
-/** Порог: «Главное о месяце» — только для ячеек не больше этого числа событий. */
-const CATMONTH_GLANCE_MAX = 6;
 /** Публикация батча: key `${path}|${catId}|${monthKey}` → { ru, en } */
 const CATMONTH_READY = new Map();
 
@@ -6809,7 +6807,7 @@ function catMonthIntro(cat, path, lang, f, monthKey, list, totalCount, dates = [
 function catMonthFaq(cat, path, lang, f, monthKey, dates = []) {
   const en = lang === 'en';
   const seed = catMonthSeed(path, cat.id, monthKey);
-  const v = (k) => cellVariant(seed, k);
+  const v = (k) => (seed + k * 7) % 4;
   const name = en ? cat.name_en : cat.name_ru;
   const where = catWhere(path, lang);
   const month = monthLabel(monthKey, lang, en ? 'plain' : 'prep');
@@ -6823,11 +6821,12 @@ function catMonthFaq(cat, path, lang, f, monthKey, dates = []) {
           `How many ${name} events ${where} in ${month}?`,
           `How many ${name} events are listed for ${month}?`,
           `How many ${name} events can I find ${where} in ${month}?`,
+          `How many ${name} events take place ${where} in ${month}?`,
         ][v(0)],
         a: `${catEventsWord(f.count, 'en')}.`,
       },
       {
-        q: ['When and where?', 'What dates and venues?', 'Which days and places?'][v(1)],
+        q: ['When and where?', 'What dates and venues?', 'Which days and places?', 'Where does it happen?'][v(1)],
         a: ven ? `Venues: ${ven}.` : 'See the event cards.',
       },
     ];
@@ -6838,11 +6837,12 @@ function catMonthFaq(cat, path, lang, f, monthKey, dates = []) {
         `Сколько событий ${name} ${where} в ${month}?`,
         `Что в программе ${where} в ${month}: ${name}?`,
         `Какая программа ${name} ${where} в ${month}?`,
+        `Сколько ${name} ${where} в ${month}?`,
       ][v(0)],
       a: `${catEventsWord(f.count, 'ru')}.`,
     },
     {
-      q: ['Когда и где?', 'Какие даты и площадки?', 'На какие числа и куда идти?'][v(1)],
+      q: ['Когда и где?', 'Какие даты и площадки?', 'На какие числа и куда идти?', 'Где это проходит?'][v(1)],
       a: ven ? `Площадки: ${ven}.` : 'Подробности — в карточках событий.',
     },
   ];
@@ -6876,7 +6876,19 @@ function catMonthGlance(lang, monthKey, items, f, cityPath, catId) {
     if (!m) continue;
     weekDates[Math.min(4, Math.floor((Number(m[2]) - 1) / 7))].push(catShortDay(d, lang));
   }
-  const wk = (i) => `${weeks[i]}${weekDates[i].length ? ` (${weekDates[i].join(', ')})` : ''}`;
+  // Недели — только счётчиками (ТЗ 1904): перечисление дат по неделям давало
+  // у двух 4-событийных ячеек на 4 вторниках общий блок 91 знак → 0.654.
+  // Даты месяца уже есть в «Период» и «Серии»; здесь — распределение.
+  const wkNums = weeks.map((n) => String(n));
+  // Время начала (реальные данные): у ячеек с одинаковыми датами/числом событий
+  // разные часы дают своё (09:00 у выставок, 18:15 у мастер-классов) — ТЗ 1904.
+  const timeMap = new Map();
+  for (const { ev } of items) {
+    const t = typeof ev.start_time === 'string' ? ev.start_time.slice(0, 5) : '';
+    if (/^\d{2}:\d{2}$/.test(t)) timeMap.set(t, (timeMap.get(t) || 0) + 1);
+  }
+  const timeList = [...timeMap.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const timeTxt = timeList.length > 1 ? timeList.map(([t, c]) => `${t} (${c})`).join(', ') : timeList[0]?.[0] || '';
   const S = {};
   if (en) {
     S.count = [`Events: ${n}.`, `${n} events in the month.`, `Total: ${n} events.`, `The month has ${n} events.`][vsel(1)];
@@ -6889,11 +6901,12 @@ function catMonthGlance(lang, monthKey, items, f, cityPath, catId) {
     if (f.venues.length) S.venues = [`Venues: ${f.venues.join(', ')}.`, `Where: ${f.venues.join(', ')}.`, `Places: ${f.venues.join(', ')}.`, `Happening at: ${f.venues.join(', ')}.`][vsel(3)];
     S.free = [`Free: ${f.freeCount}, ticketed: ${n - f.freeCount}.`, `Free entry: ${f.freeCount}; paid: ${n - f.freeCount}.`, `Prices: ${f.freeCount} free, ${n - f.freeCount} ticketed.`, `No charge for ${f.freeCount}; ${n - f.freeCount} ticketed.`][vsel(4)];
     S.weeks = [
-      `By week: ${[0, 1, 2, 3, 4].map((i) => `${i + 1} — ${wk(i)}`).join(', ')}.`,
-      `Week by week: ${[0, 1, 2, 3, 4].map((i) => `week ${i + 1} — ${wk(i)}`).join(', ')}.`,
-      `Per week: ${[0, 1, 2, 3, 4].map((i) => `${i + 1}/5 — ${wk(i)}`).join(', ')}.`,
-      `Weekly spread: ${[0, 1, 2, 3, 4].map((i) => `${i + 1} — ${wk(i)}`).join(', ')}.`,
+      `By week: ${wkNums.join(', ')}.`,
+      `Week counts: ${wkNums.join('/')}.`,
+      `Per week (5 weeks): ${wkNums.join(' ')}.`,
+      `Spread by week: ${wkNums.map((v, i) => `w${i + 1}:${v}`).join(' ')}.`,
     ][vsel(5)];
+    if (timeTxt) S.times = [`Start: ${timeTxt}.`, `Starts at ${timeTxt}.`, `Time: ${timeTxt}.`, `Kick-off: ${timeTxt}.`][vsel(10)];
   } else {
     S.count = [`Событий: ${n}.`, `Всего ${catEventsWord(n, 'ru')}.`, `В месяце ${catEventsWord(n, 'ru')}.`, `Насчитали ${catEventsWord(n, 'ru')}.`][vsel(1)];
     if (first) {
@@ -6910,14 +6923,25 @@ function catMonthGlance(lang, monthKey, items, f, cityPath, catId) {
       `Свободный вход у ${f.freeCount}, билеты — ${n - f.freeCount}.`,
     ][vsel(4)];
     S.weeks = [
-      `По неделям: ${[0, 1, 2, 3, 4].map((i) => `${i + 1}-я — ${wk(i)}`).join(', ')}.`,
-      `По неделям месяца: ${[0, 1, 2, 3, 4].map((i) => `${i + 1}-я неделя — ${wk(i)}`).join(', ')}.`,
-      `Распределение по неделям: ${[0, 1, 2, 3, 4].map((i) => `${i + 1}-я — ${wk(i)}`).join(', ')}.`,
-      `Недели месяца: ${[0, 1, 2, 3, 4].map((i) => `${i + 1}-я — ${wk(i)}`).join(', ')}.`,
+      `По неделям: ${wkNums.join(', ')}.`,
+      `Числа по неделям: ${wkNums.join('/')}.`,
+      `Недели (5): ${wkNums.join(' ')}.`,
+      `Расклад по неделям: ${wkNums.map((v, i) => `н${i + 1}:${v}`).join(' ')}.`,
     ][vsel(5)];
+    if (timeTxt) S.times = [`Начало: ${timeTxt}.`, `Старт: ${timeTxt}.`, `Время: ${timeTxt}.`, `Начало в ${timeTxt}.`][vsel(10)];
   }
   // Повторяющиеся серии: одна серия может идти несколькими записями (разные id
   // с тем же названием) — группируем по нормализованному названию и копим даты.
+  // Дни недели серии — в тексте (ТЗ 1904): «по понедельникам» / «Mondays».
+  const WDFullRu = ['понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота', 'воскресенье'];
+  const WDFullEn = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  const WDPlRu = ['понедельникам', 'вторникам', 'средам', 'четвергам', 'пятницам', 'субботам', 'воскресеньям'];
+  const wdOf = (iso) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+    if (!m) return -1;
+    const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay();
+    return (d + 6) % 7;
+  };
   const byId = new Map();
   for (const { ev, date } of items) {
     const name = en ? ev.title_en || ev.title || '' : ev.title_ru || ev.title || ev.title_en || '';
@@ -6925,12 +6949,32 @@ function catMonthGlance(lang, monthKey, items, f, cityPath, catId) {
     if (!key) continue;
     let cur = byId.get(key);
     if (!cur) {
-      cur = { n: 0, name: catShortName(name, 44), dates: [] };
+      cur = { n: 0, name: catShortName(name, 44), dates: [], wds: new Set() };
       byId.set(key, cur);
     }
     cur.n += 1;
-    if (date) cur.dates.push(catShortDay(date, lang));
+    if (date) {
+      cur.dates.push(catShortDay(date, lang));
+      const w = wdOf(date);
+      if (w >= 0) cur.wds.add(w);
+    }
   }
+  const wdText = (wds) => {
+    const a = [...wds].sort((x, y) => x - y);
+    if (!a.length) return '';
+    if (en) {
+      if (a.length === 1) {
+        const W = WDFullEn[a[0]];
+        return [`, on ${W}s`, `, every ${W}`, `, ${W}s`, `, weekly on ${W}`][vsel(9)];
+      }
+      return `, days: ${a.map((i) => WDFullEn[i].slice(0, 3)).join(', ')}`;
+    }
+    if (a.length === 1) {
+      const P = WDPlRu[a[0]];
+      return [`, по ${P}`, `, регулярно по ${P}`, `, еженедельно по ${P}`, `, каждую неделю по ${P}`][vsel(9)];
+    }
+    return `, дни недели: ${a.map((i) => WDFullRu[i]).join(', ')}`;
+  };
   const series = [...byId.values()]
     .filter((r) => r.n >= 2)
     .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name))
@@ -6939,13 +6983,10 @@ function catMonthGlance(lang, monthKey, items, f, cityPath, catId) {
     S.series =
       en
         ? [`Series: `, `Repeating series: `, `Recurring: `, `Dates of the series: `][vsel(6)] +
-          series.map((r) => `“${r.name}” — ${r.n} dates${r.dates.length ? ` (${r.dates.join(', ')})` : ''}`).join('; ') + '.'
+          series.map((r) => `“${r.name}” — ${r.n} dates${wdText(r.wds)}`).join('; ') + '.'
         : [`Серии: `, `Повторяющиеся серии: `, `Регулярные события: `, `Даты серий: `][vsel(6)] +
           series
-            .map(
-              (r) =>
-                `«${r.name}» — ${r.n} ${catPluralRu(r.n, ['дата', 'даты', 'дат'])}${r.dates.length ? ` (${r.dates.join(', ')})` : ''}`,
-            )
+            .map((r) => `«${r.name}» — ${r.n} ${catPluralRu(r.n, ['дата', 'даты', 'дат'])}${wdText(r.wds)}`)
             .join('; ') + '.';
   }
   const wnd = monthWindow(monthKey);
@@ -6959,12 +7000,12 @@ function catMonthGlance(lang, monthKey, items, f, cityPath, catId) {
   const ov = vsel(8);
   const order =
     ov === 0
-      ? ['count', 'dates', 'venues', 'free', 'weeks', 'series', 'days']
+      ? ['count', 'dates', 'times', 'venues', 'free', 'weeks', 'series', 'days']
       : ov === 1
-        ? ['count', 'venues', 'free', 'weeks', 'series', 'days', 'dates']
+        ? ['count', 'venues', 'free', 'weeks', 'series', 'days', 'times', 'dates']
         : ov === 2
-          ? ['count', 'dates', 'weeks', 'venues', 'free', 'series', 'days']
-          : ['count', 'dates', 'free', 'weeks', 'venues', 'series', 'days'];
+          ? ['count', 'dates', 'weeks', 'times', 'venues', 'free', 'series', 'days']
+          : ['count', 'dates', 'free', 'times', 'weeks', 'venues', 'series', 'days'];
   return order.map((k) => S[k]).filter(Boolean).join(' ');
 }
 
@@ -6987,8 +7028,39 @@ function catMonthCrumbChain({ path, cat, lang, monthKey, url }) {
   ];
 }
 
+/** Ключ названия для группировки серий (нормализованный). */
+function cmSeriesKey(t) {
+  return String(t ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+/** Названия, которые в этой ячейке (город × категория × язык) встречаются
+ *  в ≥2 месяцах горизонта: это повторяющиеся события, их описание в списке не
+ *  печатаем (как у серий внутри месяца) — иначе один и тот же фрагмент шёл и
+ *  в январской, и в февральской странице (0.617 у nicosia|exhibition EN).
+ *  ЗЕРКАЛО CityCategoryMonth.tsx (crossTitles). */
+const CM_CROSS_CACHE = new Map();
+function catMonthCrossTitles(events, cityPath, catId, lang) {
+  const ck = `${cityPath}|${catId}|${lang}`;
+  if (CM_CROSS_CACHE.has(ck)) return CM_CROSS_CACHE.get(ck);
+  const seen = new Map();
+  for (const mk of catMonthKeys()) {
+    for (const { ev } of catMonthEvents(events, cityPath, catId, mk, lang)) {
+      const t = lang === 'en' ? ev.title_en || ev.title || '' : ev.title_ru || ev.title || ev.title_en || '';
+      const k = cmSeriesKey(t);
+      if (!k) continue;
+      const s = seen.get(k) || new Set();
+      s.add(mk);
+      seen.set(k, s);
+    }
+  }
+  const out = new Set();
+  for (const [k, s] of seen) if (s.size >= 2) out.add(k);
+  CM_CROSS_CACHE.set(ck, out);
+  return out;
+}
+
 /** Видимый блок #seo-catmonth-block. */
-function catMonthPageHtml({ cityPath, cat, lang, monthKey, items, total }) {
+function catMonthPageHtml({ cityPath, cat, lang, monthKey, items, total, crossTitles }) {
   const en = lang === 'en';
   const list = items.slice(0, CATMONTH_LIST_LIMIT);
   const totalCount = Number.isFinite(total) ? total : items.length;
@@ -7024,6 +7096,12 @@ function catMonthPageHtml({ cityPath, cat, lang, monthKey, items, total }) {
     if (k) cellTitleCount.set(k, (cellTitleCount.get(k) || 0) + 1);
   }
   const descSeen = new Set();
+  // Повторы серии (ТЗ 1904): первое вхождение серии в списке — как обычно
+  // (дата/время — название-ссылка — цена — площадка), второе и далее — только
+  // дата/время (ссылка на событие — сама дата) и площадка, без названия,
+  // цены и описания: одинаковые названия серий у январской и февральской
+  // страниц давали схожесть 0.605 > 0.60.
+  const seriesSeen = new Set();
   const rows = list.map(({ ev, date }) => {
     const slug = eventSlug(ev, en ? 'en' : 'ru');
     const href = `${en ? '/en' : ''}/event/${ev.id}/${slug}/`;
@@ -7046,10 +7124,16 @@ function catMonthPageHtml({ cityPath, cat, lang, monthKey, items, total }) {
     // 240-го знака, на странице был бы один и тот же фрагмент дважды.
     const descKey = catShortText(rawDesc, CATMONTH_DESC_CHARS);
     const titleKey = seriesNorm(name);
-    const isSeries = (cellTitleCount.get(titleKey) || 0) >= 2;
+    const crossMonth = Boolean(crossTitles && crossTitles.has(titleKey));
+    const isSeries = (cellTitleCount.get(titleKey) || 0) >= 2 || crossMonth;
+    const seriesRepeat = isSeries && seriesSeen.has(titleKey);
+    if (isSeries) seriesSeen.add(titleKey);
     const linkName = name;
+    // Описание: у серии внутри месяца — один раз (первое вхождение), у повторов
+    // серии — никогда; у названий, встречающихся в другом месяце горизонта
+    // (crossMonth) — тоже никогда, иначе один текст идёт в двух страницах.
     const firstOccurrence =
-      !isSeries && !descSeen.has(String(ev.id)) && (!descKey || !descSeen.has('t:' + descKey));
+      !crossMonth && !seriesRepeat && !descSeen.has(String(ev.id)) && (!descKey || !descSeen.has('t:' + descKey));
     if (firstOccurrence) {
       descSeen.add(String(ev.id));
       if (descKey) descSeen.add('t:' + descKey);
@@ -7061,13 +7145,16 @@ function catMonthPageHtml({ cityPath, cat, lang, monthKey, items, total }) {
     const startTime = typeof ev.start_time === 'string' ? ev.start_time.slice(0, 5) : '';
     const parts = [];
     if (date) {
-      const dateText = `${en ? enDate(date) : ruDate(date)}${startTime ? `, ${startTime}` : ''}`;
-      parts.push(`<time datetime="${esc(date)}">${esc(dateText)}</time>`);
+      const dateText = `${catShortDay(date, lang)}${startTime ? `, ${startTime}` : ''}`;
+      const timeHtml = `<time datetime="${esc(date)}">${esc(dateText)}</time>`;
+      parts.push(seriesRepeat ? `<a href="${esc(href)}">${timeHtml}</a>` : timeHtml);
+    } else if (seriesRepeat && name) {
+      parts.push(`<a href="${esc(href)}">${esc(catShortName(name, 44))}</a>`);
     }
-    if (name) parts.push(`<a href="${esc(href)}">${esc(linkName)}</a>`);
-    if (priceText) parts.push(`<span>${esc(priceText)}</span>`);
+    if (!seriesRepeat && name) parts.push(`<a href="${esc(href)}">${esc(linkName)}</a>`);
+    if (!seriesRepeat && priceText) parts.push(`<span>${esc(priceText)}</span>`);
     if (venue) parts.push(`<span>${esc(venue)}</span>`);
-    if (descText) parts.push(`<span class="seo-catmonth-desc">${esc(descText)}</span>`);
+    if (!seriesRepeat && descText) parts.push(`<span class="seo-catmonth-desc">${esc(descText)}</span>`);
     return `    <li>${parts.join(' — ')}</li>`;
   });
   const lines = [
@@ -7081,15 +7168,15 @@ function catMonthPageHtml({ cityPath, cat, lang, monthKey, items, total }) {
     ...rows,
     '  </ul>',
   ];
-  // «Главное о месяце» — для небольших ячеек (≤ CATMONTH_GLANCE_MAX событий):
-  // в них список короткий, абзац с фактами месяца даёт странице объём и
-  // уникальность (ТЗ 156, п.2).
-  if (items.length <= CATMONTH_GLANCE_MAX) {
-    lines.push(
-      `  <h2>${esc(en ? `${monthLabel(monthKey, 'en')} at a glance` : `Главное о ${monthLabel(monthKey, 'ru', 'prep')}`)}</h2>`,
-      `  <p class="seo-catmonth-glance">${esc(catMonthGlance(lang, monthKey, items, f, cityPath, cat.id))}</p>`,
-    );
-  }
+  // «Главное о месяце» — ВСЕМ ячейкам (ТЗ 1904): абзац с фактами месяца
+  // (число, период, площадки, бесплатные/платные, недели, серии, дни) даёт
+  // странице уникальность против соседнего месяца той же ячейки. Раньше был
+  // только у ячеек ≤6 событий — крупные ячейки расходились гейтом 0.60
+  // (nicosia|exhibition jan↔feb 0.634).
+  lines.push(
+    `  <h2>${esc(en ? `${monthLabel(monthKey, 'en')} at a glance` : `Главное о ${monthLabel(monthKey, 'ru', 'prep')}`)}</h2>`,
+    `  <p class="seo-catmonth-glance">${esc(catMonthGlance(lang, monthKey, items, f, cityPath, cat.id))}</p>`,
+  );
   if (truncated) {
     lines.push(
       `  <p class="seo-catmonth-more">${
@@ -8978,6 +9065,13 @@ async function main() {
   let catMonthNewPages = 0;
   let catMonthKeptPages = 0;
   const cmSimMax = { ru: 0, en: 0 };
+  // Отчёт гейта (ТЗ 1904): maxSimilarityNew — только новые страницы,
+  // pairsOver — число пар > порога по всему опубликованному набору языка,
+  // keptOver — kept-страницы, разошедшиеся > порога (не снимаем: гистерезис
+  // важнее, но факт виден в отчёте и логе).
+  const cmSimMaxNew = { ru: 0, en: 0 };
+  const cmPairsOver = { ru: 0, en: 0 };
+  const catMonthKeptOver = [];
 
   // ГИСТЕРЕЗИС (стабильность набора, ТЗ 152/153): страница, опубликованная в
   // этом месяце, остаётся, пока у ячейки ≥3 активных события (для EN — ≥3
@@ -9008,12 +9102,14 @@ async function main() {
           monthKey: mk,
           items: itemsRu,
           total: itemsRu.length,
+          crossTitles: catMonthCrossTitles(events, c.path, cat.id, 'ru'),
         });
         const textRu = seoBlockText(blockRu.html);
         let worstRu = 0;
         let worstPeerRu = '';
         for (const peer of CATMONTH_TEXTS.get('ru') || []) {
           const sim = textSimilaritySym(textRu, peer.text);
+          if (sim > CATMONTH_SIM_LIMIT) cmPairsOver.ru += 1;
           if (sim > worstRu) {
             worstRu = sim;
             worstPeerRu = peer.key;
@@ -9035,8 +9131,18 @@ async function main() {
           ready.ru = true;
           if (!CATMONTH_TEXTS.has('ru')) CATMONTH_TEXTS.set('ru', []);
           CATMONTH_TEXTS.get('ru').push({ key: cmKey, monthKey: mk, text: textRu });
-          if (keepRu) catMonthKeptPages += 1;
-          else catMonthNewPages += 1;
+          if (keepRu) {
+            catMonthKeptPages += 1;
+            if (worstRu > CATMONTH_SIM_LIMIT) {
+              catMonthKeptOver.push({ key: cmKey, lang: 'ru', worst: Number(worstRu.toFixed(3)), peer: worstPeerRu });
+              console.log(
+                `  «категория × месяц»: ${c.path}/${cat.id}/${mk} RU kept, но схожесть ${worstRu.toFixed(3)} > ${CATMONTH_SIM_LIMIT} с ${worstPeerRu} — страница остаётся (гистерезис)`,
+              );
+            }
+          } else {
+            catMonthNewPages += 1;
+            if (worstRu > cmSimMaxNew.ru) cmSimMaxNew.ru = worstRu;
+          }
         }
 
         const itemsEn = catMonthEvents(events, c.path, cat.id, mk, 'en');
@@ -9048,12 +9154,14 @@ async function main() {
             monthKey: mk,
             items: itemsEn,
             total: itemsEn.length,
+            crossTitles: catMonthCrossTitles(events, c.path, cat.id, 'en'),
           });
           const textEn = seoBlockText(blockEn.html);
           let worstEn = 0;
           let worstPeerEn = '';
           for (const peer of CATMONTH_TEXTS.get('en') || []) {
             const sim = textSimilaritySym(textEn, peer.text);
+            if (sim > CATMONTH_SIM_LIMIT) cmPairsOver.en += 1;
             if (sim > worstEn) {
               worstEn = sim;
               worstPeerEn = peer.key;
@@ -9071,8 +9179,18 @@ async function main() {
             ready.en = true;
             if (!CATMONTH_TEXTS.has('en')) CATMONTH_TEXTS.set('en', []);
             CATMONTH_TEXTS.get('en').push({ key: cmKey, monthKey: mk, text: textEn });
-            if (keepEn) catMonthKeptPages += 1;
-            else catMonthNewPages += 1;
+            if (keepEn) {
+              catMonthKeptPages += 1;
+              if (worstEn > CATMONTH_SIM_LIMIT) {
+                catMonthKeptOver.push({ key: cmKey, lang: 'en', worst: Number(worstEn.toFixed(3)), peer: worstPeerEn });
+                console.log(
+                  `  «категория × месяц»: en/${c.path}/${cat.id}/${mk} kept, но схожесть ${worstEn.toFixed(3)} > ${CATMONTH_SIM_LIMIT} с ${worstPeerEn} — страница остаётся (гистерезис)`,
+                );
+              }
+            } else {
+              catMonthNewPages += 1;
+              if (worstEn > cmSimMaxNew.en) cmSimMaxNew.en = worstEn;
+            }
           }
         }
         if (ready.ru || ready.en) CATMONTH_READY.set(cmKey, ready);
@@ -9089,7 +9207,7 @@ async function main() {
       [...CATMONTH_READY.values()].filter((v) => v.ru).length +
       [...CATMONTH_READY.values()].filter((v) => v.en).length;
     console.log(
-      `  «город × категория × месяц» (${catMonthKeys().join(', ')}): ${CATMONTH_READY.size} ячеек, страниц ${publishedPages} (новых по гейту ${catMonthNewPages}, по гистерезису ${catMonthKeptPages}); max схожесть RU ${cmSimMax.ru.toFixed(3)}, EN ${cmSimMax.en.toFixed(3)}`,
+      `  «город × категория × месяц» (${catMonthKeys().join(', ')}): ${CATMONTH_READY.size} ячеек, страниц ${publishedPages} (новых по гейту ${catMonthNewPages}, по гистерезису ${catMonthKeptPages}); max схожесть RU ${cmSimMax.ru.toFixed(3)}, EN ${cmSimMax.en.toFixed(3)}; новых RU ${cmSimMaxNew.ru.toFixed(3)}, EN ${cmSimMaxNew.en.toFixed(3)}; пар > ${CATMONTH_SIM_LIMIT}: RU ${cmPairsOver.ru}, EN ${cmPairsOver.en}; keptOver ${catMonthKeptOver.length}`,
     );
     // Манифест гистерезиса: только записанные ячейки и только непрошедшие месяцы
     // (иначе набор «залипал» бы на снятых страницах).
@@ -9120,6 +9238,10 @@ async function main() {
         published,
         skipped: catMonthGateSkipped,
         maxSimilarity: { ru: Number(cmSimMax.ru.toFixed(3)), en: Number(cmSimMax.en.toFixed(3)) },
+        maxSimilarityNew: { ru: Number(cmSimMaxNew.ru.toFixed(3)), en: Number(cmSimMaxNew.en.toFixed(3)) },
+        pairsOver: cmPairsOver.ru + cmPairsOver.en,
+        pairsOverByLang: { ru: cmPairsOver.ru, en: cmPairsOver.en },
+        keptOver: catMonthKeptOver,
         cells: CATMONTH_READY.size,
         new: catMonthNewPages,
         kept: catMonthKeptPages,
@@ -9530,6 +9652,7 @@ async function main() {
         monthKey: cmMonth,
         items: itemsRu,
         total: totalRu,
+        crossTitles: catMonthCrossTitles(events, cmCity, cmCatId, 'ru'),
       });
       writePage(baseHtml, `${cmCity}/${cmCatId}/${cmMonth}`, {
         lang: 'ru',
@@ -9584,6 +9707,7 @@ async function main() {
         monthKey: cmMonth,
         items: itemsEn,
         total: totalEn,
+        crossTitles: catMonthCrossTitles(events, cmCity, cmCatId, 'en'),
       });
       writePage(baseHtml, `en/${cmCity}/${cmCatId}/${cmMonth}`, {
         lang: 'en',
@@ -11632,7 +11756,7 @@ async function main() {
   console.log(`SEO: article-link: переписано ссылок на события: ${articleLinkRewrites.length}`);
 }
 
-export { isFactsPlaceholder, eventDescriptionRu, eventDescriptionEn, monthPageHtml, orgProfileHasEvents, eventJsonLd, catMonthPageHtml, catMonthEvents, catMonthKeys, catCellFacts, catShortText, catMonthSeed, catMonthH1, catMonthTitle, catMonthDescription, catVenueOf, seoBlockText, textSimilarity, textSimilaritySym };
+export { isFactsPlaceholder, eventDescriptionRu, eventDescriptionEn, monthPageHtml, orgProfileHasEvents, eventJsonLd, catMonthPageHtml, catMonthEvents, catMonthKeys, catCellFacts, catShortText, catMonthSeed, catMonthH1, catMonthTitle, catMonthDescription, catVenueOf, seoBlockText, textSimilarity, textSimilaritySym, smMatchingBlocks, catMonthCrossTitles };
 
 // SEO_NO_RUN=1 — импорт модуля ради юнит-проверки функций без сборки страниц
 if (!process.env.SEO_NO_RUN) {

@@ -249,7 +249,7 @@ function day(iso: string, lang: 'ru' | 'en'): string {
 }
 
 /** Короткая дата (день и месяц, без года) для списка ближайших */
-function shortDay(iso: string, lang: 'ru' | 'en'): string {
+export function shortDay(iso: string, lang: 'ru' | 'en'): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? '');
   if (!m) return iso ?? '';
   return lang === 'en'
@@ -485,7 +485,7 @@ export function venueOf(ev: EventItem, lang: 'ru' | 'en'): string {
   const raw = String(ev.address ?? '').split(',')[0]?.trim() ?? '';
   if (!raw) return '';
   if (lang === 'en' && CYRILLIC_RE.test(raw)) return '';
-  if (raw.length < 4 || raw.length > 28) return '';
+  if (raw.length < 4 || raw.length > 48) return '';
   if (/\d/.test(raw) || /[:()"°]/.test(raw) || raw.endsWith('.')) return '';
   if (!CYRILLIC_OR_LATIN.test(raw)) return '';
   if (!/[A-ZА-ЯЁ]/.test(raw) || !/[a-zа-яё]/.test(raw)) return '';
@@ -1071,6 +1071,19 @@ export function categoryMonthWindow(monthKey: string): { start: string; end: str
   };
 }
 
+/** Ключи месяцев горизонта каталога — как monthHorizonKeys().slice(1) в
+ *  пре-рендере (MONTH_HORIZON = 3): следующие два месяца от текущего.
+ *  Нужны для crossTitles (повторяющиеся в разных месяцах названия) в SPA. */
+export function categoryMonthHorizonKeys(): string[] {
+  const now = new Date();
+  const out: string[] = [];
+  for (let i = 1; i < 3; i += 1) {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + i, 1));
+    out.push(`${CATMONTH_MONTHS_EN_LOWER[d.getUTCMonth()]}-${d.getUTCFullYear()}`);
+  }
+  return out;
+}
+
 /** «январе 2027» / «Январь 2027» / «January 2027» */
 export function categoryMonthLabel(
   monthKey: string,
@@ -1265,13 +1278,16 @@ export function monthGlance(
   const last = dates[dates.length - 1] || '';
   const n = items.length;
   const weeks = categoryMonthWeeks(dates);
-  const weekDates: string[][] = [[], [], [], [], []];
-  for (const d of dates) {
-    const m = /^\d{4}-(\d{2})-(\d{2})/.exec(String(d));
-    if (!m) continue;
-    weekDates[Math.min(4, Math.floor((Number(m[2]) - 1) / 7))].push(shortDay(d, lang));
+  // Недели — только счётчиками (ТЗ 1904), как в статике catMonthGlance.
+  const wkNums = weeks.map((x) => String(x));
+  // Время начала (реальные данные) — как в статике.
+  const timeMap = new Map<string, number>();
+  for (const { ev } of items) {
+    const t = typeof (ev as { start_time?: unknown }).start_time === 'string' ? String((ev as { start_time: string }).start_time).slice(0, 5) : '';
+    if (/^\d{2}:\d{2}$/.test(t)) timeMap.set(t, (timeMap.get(t) || 0) + 1);
   }
-  const wk = (i: number) => `${weeks[i]}${weekDates[i].length ? ` (${weekDates[i].join(', ')})` : ''}`;
+  const timeList = [...timeMap.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const timeTxt = timeList.length > 1 ? timeList.map(([t, c]) => `${t} (${c})`).join(', ') : timeList[0]?.[0] || '';
   const S: Record<string, string | undefined> = {};
   if (en) {
     S.count = [`Events: ${n}.`, `${n} events in the month.`, `Total: ${n} events.`, `The month has ${n} events.`][vsel(1)];
@@ -1284,11 +1300,12 @@ export function monthGlance(
     if (f.venues.length) S.venues = [`Venues: ${f.venues.join(', ')}.`, `Where: ${f.venues.join(', ')}.`, `Places: ${f.venues.join(', ')}.`, `Happening at: ${f.venues.join(', ')}.`][vsel(3)];
     S.free = [`Free: ${f.freeCount}, ticketed: ${n - f.freeCount}.`, `Free entry: ${f.freeCount}; paid: ${n - f.freeCount}.`, `Prices: ${f.freeCount} free, ${n - f.freeCount} ticketed.`, `No charge for ${f.freeCount}; ${n - f.freeCount} ticketed.`][vsel(4)];
     S.weeks = [
-      `By week: ${[0, 1, 2, 3, 4].map((i) => `${i + 1} — ${wk(i)}`).join(', ')}.`,
-      `Week by week: ${[0, 1, 2, 3, 4].map((i) => `week ${i + 1} — ${wk(i)}`).join(', ')}.`,
-      `Per week: ${[0, 1, 2, 3, 4].map((i) => `${i + 1}/5 — ${wk(i)}`).join(', ')}.`,
-      `Weekly spread: ${[0, 1, 2, 3, 4].map((i) => `${i + 1} — ${wk(i)}`).join(', ')}.`,
+      `By week: ${wkNums.join(', ')}.`,
+      `Week counts: ${wkNums.join('/')}.`,
+      `Per week (5 weeks): ${wkNums.join(' ')}.`,
+      `Spread by week: ${wkNums.map((v, i) => `w${i + 1}:${v}`).join(' ')}.`,
     ][vsel(5)];
+    if (timeTxt) S.times = [`Start: ${timeTxt}.`, `Starts at ${timeTxt}.`, `Time: ${timeTxt}.`, `Kick-off: ${timeTxt}.`][vsel(10)];
   } else {
     S.count = [`Событий: ${n}.`, `Всего ${eventsWord(n, 'ru')}.`, `В месяце ${eventsWord(n, 'ru')}.`, `Насчитали ${eventsWord(n, 'ru')}.`][vsel(1)];
     if (first) {
@@ -1305,14 +1322,25 @@ export function monthGlance(
       `Свободный вход у ${f.freeCount}, билеты — ${n - f.freeCount}.`,
     ][vsel(4)];
     S.weeks = [
-      `По неделям: ${[0, 1, 2, 3, 4].map((i) => `${i + 1}-я — ${wk(i)}`).join(', ')}.`,
-      `По неделям месяца: ${[0, 1, 2, 3, 4].map((i) => `${i + 1}-я неделя — ${wk(i)}`).join(', ')}.`,
-      `Распределение по неделям: ${[0, 1, 2, 3, 4].map((i) => `${i + 1}-я — ${wk(i)}`).join(', ')}.`,
-      `Недели месяца: ${[0, 1, 2, 3, 4].map((i) => `${i + 1}-я — ${wk(i)}`).join(', ')}.`,
+      `По неделям: ${wkNums.join(', ')}.`,
+      `Числа по неделям: ${wkNums.join('/')}.`,
+      `Недели (5): ${wkNums.join(' ')}.`,
+      `Расклад по неделям: ${wkNums.map((v, i) => `н${i + 1}:${v}`).join(' ')}.`,
     ][vsel(5)];
+    if (timeTxt) S.times = [`Начало: ${timeTxt}.`, `Старт: ${timeTxt}.`, `Время: ${timeTxt}.`, `Начало в ${timeTxt}.`][vsel(10)];
   }
   // Повторяющиеся серии: одна серия может идти несколькими записями (разные id
   // с тем же названием) — группируем по нормализованному названию и копим даты.
+  // Дни недели серии — в тексте (ТЗ 1904): «по понедельникам» / «Mondays».
+  const WDFullRu = ['понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота', 'воскресенье'];
+  const WDFullEn = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  const WDPlRu = ['понедельникам', 'вторникам', 'средам', 'четвергам', 'пятницам', 'субботам', 'воскресеньям'];
+  const wdOf = (iso: string) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+    if (!m) return -1;
+    const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay();
+    return (d + 6) % 7;
+  };
   const byId = new Map();
   for (const { ev, date } of items) {
     const name = en ? ev.title_en || ev.title || '' : ev.title_ru || ev.title || ev.title_en || '';
@@ -1320,12 +1348,32 @@ export function monthGlance(
     if (!key) continue;
     let cur = byId.get(key);
     if (!cur) {
-      cur = { n: 0, name: shortName(name, 44), dates: [] };
+      cur = { n: 0, name: shortName(name, 44), dates: [], wds: new Set<number>() };
       byId.set(key, cur);
     }
     cur.n += 1;
-    if (date) cur.dates.push(shortDay(date, lang));
+    if (date) {
+      cur.dates.push(shortDay(date, lang));
+      const w = wdOf(date);
+      if (w >= 0) cur.wds.add(w);
+    }
   }
+  const wdText = (wds: Set<number>) => {
+    const a = [...wds].sort((x, y) => x - y);
+    if (!a.length) return '';
+    if (en) {
+      if (a.length === 1) {
+        const W = WDFullEn[a[0]];
+        return [`, on ${W}s`, `, every ${W}`, `, ${W}s`, `, weekly on ${W}`][vsel(9)];
+      }
+      return `, days: ${a.map((i) => WDFullEn[i].slice(0, 3)).join(', ')}`;
+    }
+    if (a.length === 1) {
+      const P = WDPlRu[a[0]];
+      return [`, по ${P}`, `, регулярно по ${P}`, `, еженедельно по ${P}`, `, каждую неделю по ${P}`][vsel(9)];
+    }
+    return `, дни недели: ${a.map((i) => WDFullRu[i]).join(', ')}`;
+  };
   const series = [...byId.values()]
     .filter((r) => r.n >= 2)
     .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name))
@@ -1334,14 +1382,9 @@ export function monthGlance(
     S.series =
       en
         ? [`Series: `, `Repeating series: `, `Recurring: `, `Dates of the series: `][vsel(6)] +
-          series.map((r) => `“${r.name}” — ${r.n} dates${r.dates.length ? ` (${r.dates.join(', ')})` : ''}`).join('; ') + '.'
+          series.map((r) => `“${r.name}” — ${r.n} dates${wdText(r.wds)}`).join('; ') + '.'
         : [`Серии: `, `Повторяющиеся серии: `, `Регулярные события: `, `Даты серий: `][vsel(6)] +
-          series
-            .map(
-              (r) =>
-                `«${r.name}» — ${r.n} ${pluralRu(r.n, ['дата', 'даты', 'дат'])}${r.dates.length ? ` (${r.dates.join(', ')})` : ''}`,
-            )
-            .join('; ') + '.';
+          series.map((r) => `«${r.name}» — ${r.n} ${pluralRu(r.n, ['дата', 'даты', 'дат'])}${wdText(r.wds)}`).join('; ') + '.';
   }
   const wnd = categoryMonthWindow(monthKey);
   if (wnd) {
@@ -1354,12 +1397,12 @@ export function monthGlance(
   const ov = vsel(8);
   const order =
     ov === 0
-      ? ['count', 'dates', 'venues', 'free', 'weeks', 'series', 'days']
+      ? ['count', 'dates', 'times', 'venues', 'free', 'weeks', 'series', 'days']
       : ov === 1
-        ? ['count', 'venues', 'free', 'weeks', 'series', 'days', 'dates']
+        ? ['count', 'venues', 'free', 'weeks', 'series', 'days', 'times', 'dates']
         : ov === 2
-          ? ['count', 'dates', 'weeks', 'venues', 'free', 'series', 'days']
-          : ['count', 'dates', 'free', 'weeks', 'venues', 'series', 'days'];
+          ? ['count', 'dates', 'weeks', 'times', 'venues', 'free', 'series', 'days']
+          : ['count', 'dates', 'free', 'times', 'weeks', 'venues', 'series', 'days'];
   return order.map((k) => S[k]).filter(Boolean).join(' ');
 }
 
@@ -1376,7 +1419,7 @@ export function categoryMonthFaq(
 ): { q: string; a: string }[] {
   const en = lang === 'en';
   const seed = monthSeed(path, cat.id, monthKey);
-  const v = (k: number) => cellVariant(seed, k);
+  const v = (k: number) => (seed + k * 7) % 4;
   const name = en ? cat.name_en : cat.name_ru;
   const where = categoryWhere(path, lang);
   const month = categoryMonthLabel(monthKey, lang, en ? 'plain' : 'prep');
@@ -1389,11 +1432,12 @@ export function categoryMonthFaq(
           `How many ${name} events ${where} in ${month}?`,
           `How many ${name} events are listed for ${month}?`,
           `How many ${name} events can I find ${where} in ${month}?`,
+          `How many ${name} events take place ${where} in ${month}?`,
         ][v(0)],
         a: `${eventsWord(f.count, 'en')}.`,
       },
       {
-        q: ['When and where?', 'What dates and venues?', 'Which days and places?'][v(1)],
+        q: ['When and where?', 'What dates and venues?', 'Which days and places?', 'Where does it happen?'][v(1)],
         a: ven ? `Venues: ${ven}.` : 'See the event cards.',
       },
     ];
@@ -1404,11 +1448,12 @@ export function categoryMonthFaq(
         `Сколько событий ${name} ${where} в ${month}?`,
         `Что в программе ${where} в ${month}: ${name}?`,
         `Какая программа ${name} ${where} в ${month}?`,
+        `Сколько ${name} ${where} в ${month}?`,
       ][v(0)],
       a: `${eventsWord(f.count, 'ru')}.`,
     },
     {
-      q: ['Когда и где?', 'Какие даты и площадки?', 'На какие числа и куда идти?'][v(1)],
+      q: ['Когда и где?', 'Какие даты и площадки?', 'На какие числа и куда идти?', 'Где это проходит?'][v(1)],
       a: ven ? `Площадки: ${ven}.` : 'Подробности — в карточках событий.',
     },
   ];
