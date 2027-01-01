@@ -21,6 +21,7 @@ import { findEventZone } from './city-zones.mjs';
 import { usableSourcePin } from './coarse-pin.mjs'; // грубый пин карт-ссылки — не площадка (1509)
 import { cleanCurrency } from './currency.mjs';
 import { cleanEndTime } from './end-time-guard.mjs'; // 1544: конец = началу / дневной «конец раньше» — null
+import { plusCodeFromText } from './plus-code.mjs'; // плюс-код в адресе/посте — точная точка (1929)
 
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
 const SERVICE_ROLE = process.env.SUPABASE_SERVICE_ROLE;
@@ -1176,6 +1177,19 @@ async function main() {
               lng = clng;
               console.log(`  [координаты из адреса] ${title.slice(0, 45)}`);
             }
+          }
+        }
+        // Плюс-код (Open Location Code) в адресе или тексте поста — ТОЧНАЯ точка
+        // (≤14 м). Короткий код («752W+6C6») восстанавливается от центра города,
+        // чужой код (>60 км от опоры) отбрасывается. Без этой ветки геокодер молчал
+        // и пин падал на центровую константу: 10 карточек «Lotus Arena» Нячанга
+        // (запуски 1926–1927) правились руками по плюс-коду из их же адресов.
+        if ((lat == null || lng == null) && (address || post.text)) {
+          const pc = plusCodeFromText(`${address || ''} ${post.text || ''}`, ch.fallback?.lat, ch.fallback?.lng);
+          if (pc) {
+            lat = pc.lat;
+            lng = pc.lng;
+            console.log(`  [плюс-код] ${pc.code} ${title.slice(0, 45)} → ${pc.lat},${pc.lng}`);
           }
         }
         // Зона города: точного адреса нет или он не геокодировался, но текст
