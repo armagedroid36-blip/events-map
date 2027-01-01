@@ -181,11 +181,17 @@ export function parseDate(text) {
     }
   }
 
-  // 1) «21 августа» / «21 авг.» — число + месяц словом
-  const m1 = text.match(/(\d{1,2})\s+(января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)/i);
-  if (m1) {
-    const day = +m1[1];
-    const month = MONTHS[m1[2].toLowerCase()];
+  // 1) «21 августа» / «21 авг.» — число + месяц словом.
+  //    Питфол (01.01.2027, карточка 3ddbe91c): ДИАПАЗОН «5-8 января» разбирался как
+  //    «8 января» (регулярка видит только «8 января») ⇒ start_date брался КОНЕЦ диапазона,
+  //    и карточка лагеря (5–8.01) вставала на 08.01. Начало диапазона — первое число.
+  //    И ветка больше НЕ перебивает дату из служебного ярлыка «#дата: 05.01» (ветка 0).
+  if (!date) {
+  const m1r = text.match(/(\d{1,2})\s*[-–—]\s*(\d{1,2})\s+(января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)/i);
+  const m1 = m1r ? null : text.match(/(\d{1,2})\s+(января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)/i);
+  if (m1 || m1r) {
+    const day = m1r ? +m1r[1] : +m1[1];
+    const month = MONTHS[(m1r ? m1r[3] : m1[2]).toLowerCase()];
     let year = now.getFullYear();
     const cand = new Date(year, month - 1, day);
     if (cand < now) {
@@ -195,6 +201,7 @@ export function parseDate(text) {
       else return null;
     }
     date = new Date(year, month - 1, day);
+  }
   }
 
   // 2) «22.08» / «22/08» / «22.08.26»
@@ -206,10 +213,23 @@ export function parseDate(text) {
   //    и если будущей нет — явная прошедшая дата означает устаревший пост → null.
   //    Единицы измерения (км, кг, %, ч, мин) парами дат не считаются.
   if (!date) {
+    // Диапазон в точечной записи «5-8.01» / «5–8.01.27»: начало = ПЕРВОЕ число
+    // (иначе цикл ниже видит «8.01» и берёт конец диапазона — тот же корень, что «5-8 января»).
+    const rng = text.match(/(?<![\d.,])(\d{1,2})\s*[-–—]\s*(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?(?![\d.,])/u);
+    if (rng) {
+      const d1 = +rng[1], mo = +rng[3];
+      let y = rng[4] ? +rng[4] : now.getFullYear();
+      if (rng[4] && rng[4].length === 2) y += 2000;
+      if (mo >= 1 && mo <= 12 && d1 >= 1 && d1 <= 31) {
+        const c1 = new Date(y, mo - 1, d1);
+        if (c1 >= now) date = c1;
+        else if (!rng[4] && (now - c1) / 86400000 > 90) date = new Date(y + 1, mo - 1, d1);
+      }
+    }
     const re = /(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?(?!\s*(?:км|km|кг|kg|%|ч\b|мин|м\b))/giu;
     let explicitPast = false;
     let farPast = null;
-    for (const m2 of text.matchAll(re)) {
+    for (const m2 of date ? [] : text.matchAll(re)) {
       const day = +m2[1];
       const month = +m2[2];
       if (!(month >= 1 && month <= 12 && day >= 1 && day <= 31)) continue;
