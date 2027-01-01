@@ -10498,6 +10498,11 @@ async function main() {
   let pastRuPages = 0;
   let pastEnPages = 0;
   let pastInSitemap = 0;
+  // Сколько архивных URL выпало из карты из-за смены политики (окно
+  // индексируемости 14 дн → 0, ТЗ 1905): событие попало бы в sitemap по
+  // старому окну (= окно видимых блоков, 14 дн), но теперь noindex. Это и
+  // есть «выпавшие из sitemap» — в отличие от всего пула архива (~20 тыс. стр.).
+  let pastWouldIndex = 0;
   let consolidatedOutOfSitemap = 0;
   let dedupeClonePageSkips = 0;
   for (const ev of allPastPages) {
@@ -10594,6 +10599,7 @@ async function main() {
       });
     }
     pastRuPages += 1;
+    if (!inSitemap && archiveBlockShowable(ev)) pastWouldIndex += 1;
     if (hasEn) {
       const metaEn = eventPageMetaFor(ev, 'en', {
         url: enUrl,
@@ -10638,6 +10644,7 @@ async function main() {
         });
       }
       pastEnPages += 1;
+      if (!inSitemap && archiveBlockShowable(ev)) pastWouldIndex += 1;
     }
   }
   // --- Уникальность <title> среди индексируемых страниц (Фаза 2б) ----------
@@ -10789,7 +10796,7 @@ async function main() {
   mark('запись архивных страниц на диск');
   pastPagesBuffer.length = 0; // буфер переиспользуется под страницы-алиасы
   console.log(
-    `  прошедших событий: страниц RU ${pastRuPages}, EN ${pastEnPages} (в sitemap ${pastInSitemap} пар), вне sitemap (noindex,follow): ${pastRuPages + pastEnPages - pastInSitemap} URL, страниц всего: ${locs.length}` +
+    `  прошедших событий: страниц RU ${pastRuPages}, EN ${pastEnPages} (в sitemap ${pastInSitemap} пар), вне sitemap (noindex,follow): ${pastRuPages + pastEnPages - pastInSitemap} URL; из них выпали из карты по новому окну индексируемости (окно ${ARCHIVE_INDEX_WINDOW_DAYS} дн, при 14 дн были бы в sitemap): ${pastWouldIndex} URL; страниц всего: ${locs.length}` +
       (dedupeClonePageSkips
         ? `; клонов дедупа не рендерим (их пишет путь алиасов): ${dedupeClonePageSkips} стр.`
         : ''),
