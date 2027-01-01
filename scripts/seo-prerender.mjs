@@ -3418,15 +3418,20 @@ const MIN_SIMILAR = 3;
 // Менять окно здесь — одна правка: другие места читают константу.
 const ARCHIVE_WINDOW_DAYS = 90;
 
-// Окно ИНДЕКСИРУЕМОСТИ архива (решение 06.11.2026): прошедшее событие остаётся
-// в индексе и в sitemap, пока с его последнего дня прошло не больше N дней.
-// Более старые страницы ОТДАЮТ 200 (иначе в GSC снова «Не найдено (404)»), но
-// получают noindex,follow и выпадают из карты: тонкий архив (~1 000 знаков,
-// ~10 КБ) не должен составлять 80% карты сайта.
-// 0 — индексируется только активное. Окно меняется здесь, другие места читают
-// константу. ЗЕРКАЛО: ARCHIVE_INDEX_WINDOW_DAYS в src/lib/dates.ts (SPA) —
-// менять оба значения одинаково.
-const ARCHIVE_INDEX_WINDOW_DAYS = 14;
+// Окно ИНДЕКСИРУЕМОСТИ архива (решение 06.11.2026, изменено 31.12.2026 —
+// ТЗ 1905): прошедшее событие НИКОГДА не индексируется — страница отдаёт 200,
+// но получает noindex,follow и не попадает в sitemap. Тонкий архив (~1 000
+// знаков, ~10 КБ) не должен составлять 80% карты сайта: в карте только
+// активные события. 0 — индексируется только активное. Окно меняется здесь,
+// другие места читают константу. ЗЕРКАЛО: ARCHIVE_INDEX_WINDOW_DAYS в
+// src/lib/dates.ts (SPA) — менять оба значения одинаково.
+const ARCHIVE_INDEX_WINDOW_DAYS = 0;
+
+// Окно ВИДИМЫХ блоков «Прошедшие события» (городские страницы, восстановленные
+// ячейки, «Похожие события» у архива): как было при окне индексируемости 14 дн.
+// Блоки не трогаем: ссылки с них ведут на noindex-страницы — это допустимо
+// (ТЗ 1905), инвариант «ссылки == sitemap» для архивных целей ослаблен.
+const ARCHIVE_BLOCK_WINDOW_DAYS = 14;
 
 // Сколько прошедших событий тянем за один запрос (лимит PostgREST — 1000 строк)
 const PAST_PAGE_SIZE = 1000;
@@ -3478,6 +3483,19 @@ function archiveIndexable(ev) {
   if (!iso) return false;
   if (!isPastEvent(ev)) return false; // «снято с афиши»: дата в будущем
   return iso >= archiveIndexCutoffIso();
+}
+
+/** Прошедшее событие для ВИДИМЫХ блоков «Прошедшие события» (город, ячейка,
+ *  «Похожие события» у архива): последний день не старше ARCHIVE_BLOCK_WINDOW_DAYS.
+ *  Отдельное окно от индексируемости (ТЗ 1905): страницы архива теперь всегда
+ *  noindex, но блоки ссылаться на них могут — их состав не меняем. */
+function archiveBlockShowable(ev) {
+  const iso = eventLastDay(ev);
+  if (!iso) return false;
+  if (!isPastEvent(ev)) return false;
+  const cutoff = new Date(`${TODAY_ISO}T00:00:00Z`);
+  cutoff.setUTCDate(cutoff.getUTCDate() - ARCHIVE_BLOCK_WINDOW_DAYS);
+  return iso >= cutoff.toISOString().slice(0, 10);
 }
 
 /**
@@ -8625,7 +8643,7 @@ async function main() {
   const legacyEvents = loadLegacyEvents();
   const allPastLoaded = [...pastEvents, ...legacyEvents];
   console.log(
-    `  прошедших событий: ${pastEvents.length} (+снимков удалённых: ${legacyEvents.length}), вне sitemap и блоков ссылок (noindex, >${ARCHIVE_INDEX_WINDOW_DAYS} дн от последнего дня): ${allPastLoaded.filter(pastOutsideArchiveWindow).length}`,
+    `  прошедших событий: ${pastEvents.length} (+снимков удалённых: ${legacyEvents.length}), вне sitemap и с noindex,follow (окно индексируемости ${ARCHIVE_INDEX_WINDOW_DAYS} дн): ${allPastLoaded.filter(pastOutsideArchiveWindow).length}`,
   );
 
   // --- Санитария архива (21.09.2026): тестовые записи и дубли-копии ---
@@ -9297,7 +9315,7 @@ async function main() {
   // ссылок на них в блоках нет: набор ссылок == набор sitemap.
   // Не путать с хронологией архива (chrono): она держит входящие ссылки у
   // старых страниц и работает по всему архиву.
-  const allPastInWindow = pastForLinks.filter(archiveIndexable);
+  const allPastInWindow = pastForLinks.filter(archiveBlockShowable);
 
   // Архив по городам для блока «Прошедшие события» на городских страницах:
   // 20 самых свежих ОПУБЛИКОВАННЫХ архивных страниц города в окне (RU; для EN —
@@ -9328,10 +9346,10 @@ async function main() {
   for (const ev of [...pastForLinks].sort((a, b) =>
     (eventLastDay(b) || '').localeCompare(eventLastDay(a) || ''),
   )) {
-    // Только архив в окне индексируемости: ссылки из видимого блока обязаны
-    // вести на адреса из sitemap (вне окна страницы отдают noindex) — правило
-    // одно с #seo-city-archive и «Похожими событиями».
-    if (!archiveIndexable(ev)) continue;
+    // Окно ВИДИМЫХ блоков «Прошедшие события» (не индексируемости): ссылки
+    // из блока ведут на архивные страницы (теперь всегда noindex) — допустимо
+    // (ТЗ 1905), состав блока как был.
+    if (!archiveBlockShowable(ev)) continue;
     const crumb = cityCrumb(ev.city);
     if (!crumb || typeof ev.category_id !== 'string' || !ev.category_id) continue;
     const k = cellKey(crumb.path, ev.category_id);
@@ -10760,7 +10778,7 @@ async function main() {
   mark('запись архивных страниц на диск');
   pastPagesBuffer.length = 0; // буфер переиспользуется под страницы-алиасы
   console.log(
-    `  прошедших событий: страниц RU ${pastRuPages}, EN ${pastEnPages} (в sitemap ${pastInSitemap} пар), страниц всего: ${locs.length}` +
+    `  прошедших событий: страниц RU ${pastRuPages}, EN ${pastEnPages} (в sitemap ${pastInSitemap} пар), вне sitemap (noindex,follow): ${pastRuPages + pastEnPages - pastInSitemap} URL, страниц всего: ${locs.length}` +
       (dedupeClonePageSkips
         ? `; клонов дедупа не рендерим (их пишет путь алиасов): ${dedupeClonePageSkips} стр.`
         : ''),

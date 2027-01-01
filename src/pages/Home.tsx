@@ -24,7 +24,7 @@ import { eventHasEn, eventSlug } from '../lib/slug';
 import { seriesSiblings } from '../lib/series';
 import { similarEvents } from '../lib/similar';
 import { addDaysIso, isFinishedEvent, nextOccurrenceDate } from '../lib/recurrence';
-import { formatDate, isArchiveIndexable, todayIso } from '../lib/dates';
+import { formatDate, isArchiveBlockShowable, todayIso } from '../lib/dates';
 import { cityCrumbLabel, cityCrumbLabelLocative, cityPageHref, cityPath } from '../lib/address';
 import type { CityPath } from '../lib/address';
 import { MAP_INTRO_KEY, MOBILE_INTRO_QUERY, HOME_PANEL_QUERY, dropIntroSeoBlocks, hasEventFirstScreen, hideStaticIntro, introPreviewUrl, isMobileIntroActive, removeEventFirstScreen, setHomePanelHidden, wasCategoryPublished } from '../lib/mobileIntro';
@@ -634,16 +634,17 @@ export default function Home({
     [categoryArchive],
   );
   /** ТОНКАЯ восстановленная страница (тот же признак, что в пре-рендере):
-   *  активных + прошедших В ОКНЕ ИНДЕКСИРУЕМОСТИ меньше MIN_CATEGORY_EVENTS →
+   *  активных + прошедших В ОКНЕ ВИДИМЫХ БЛОКОВ меньше MIN_CATEGORY_EVENTS →
    *  noindex, follow. Страница остаётся 200 (адрес из выдачи не теряем), но
    *  ищется только по ссылкам. RPC архива окно не фильтрует — считаем сами
-   *  (isArchiveIndexable), иначе SPA и статика разойдутся на пороге.
+   *  (isArchiveBlockShowable — окно блоков 14 дн, не окно индексации), иначе
+   *  SPA и статика разойдутся на пороге.
    *  Считаем после ответа архива: до него признак неизвестен. */
   const categoryThin = Boolean(
     restoredOnly &&
       categoryArchiveLoaded &&
       categoryCellItems.length +
-        categoryArchive.filter((ev) => isArchiveIndexable(ev.end_date || ev.start_date)).length <
+        categoryArchive.filter((ev) => isArchiveBlockShowable(ev.end_date || ev.start_date)).length <
         MIN_CATEGORY_EVENTS,
   );
   /** Категории города, у которых страница РЕАЛЬНО есть (перелинковка hub/spoke:

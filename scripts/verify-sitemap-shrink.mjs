@@ -7,9 +7,15 @@
  *
  * 14.11.2026 карта начала сокращаться сама: база недоступна, и каждую сборку
  * из sitemap выпадают события, у которых последний день стал старше
- * ARCHIVE_INDEX_WINDOW_DAYS (14). Это НЕ потеря — страница остаётся в dist
+ * ARCHIVE_INDEX_WINDOW_DAYS. Это НЕ потеря — страница остаётся в dist
  * с noindex,follow. Гейт обязан отличать такой «архивный дрейф» от настоящей
  * поломки, иначе робот-сборка падает и перестают доезжать любые правки.
+ *
+ * 31.12.2026 (ТЗ 1905): окно индексируемости архива = 0 — в sitemap только
+ * активные события. Ожидаемый объём карты ≈ 2 650 loc (2 268 активных событий
+ * + ~382 не-событийных): разовый «дрейф» в ~3 400–3 500 архивных URL —
+ * норма, все они уходят в класс (A). Нижняя планка EXPECTED_MIN_LOC — защита
+ * от тихой публикации пустой/дырявой карты.
  *
  * Классификация выпавших URL:
  *   (A) архивный дрейф — URL события (/event/<id>/ и /en/event/<id>/), для id
@@ -48,6 +54,9 @@ const PREV = process.env.PREV_SITEMAP || '';
 const ALLOW = String(process.env.ALLOW_SITEMAP_SHRINK || '') === '1';
 const MIN_PREV = 100;
 const MAX_DROP_RATIO = 0.05; // допустимое сокращение — до 5 %
+// Нижняя планка карты с 31.12.2026 (ТЗ 1905): активные события (~2 268) +
+// не-событийные посадочные (~382) ≈ 2 650 loc; меньше 2 000 — явная поломка.
+const EXPECTED_MIN_LOC = 2000;
 
 const locs = (file) => {
   const xml = fs.readFileSync(file, 'utf8');
@@ -170,6 +179,13 @@ if (!fs.existsSync(NEW)) {
   process.exit(1);
 }
 const next = locs(NEW);
+
+if (next.length < EXPECTED_MIN_LOC) {
+  console.error(
+    `verify-sitemap-shrink: ВЫХОД 1 — новый sitemap ${next.length} loc < ${EXPECTED_MIN_LOC} (ожидалось ≈2 650: активные события + посадочные)`,
+  );
+  process.exit(1);
+}
 
 if (!PREV || !fs.existsSync(PREV)) {
   console.log(`verify-sitemap-shrink: prev-sitemap недоступен — сравнение пропущено (осталось ${next.length} loc)`);

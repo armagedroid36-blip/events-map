@@ -46,11 +46,12 @@ export function nowHHMM(): string {
 /**
  * Окно индексируемости архива событий (дней): прошедшее событие остаётся в
  * sitemap и БЕЗ noindex, пока с его последнего дня прошло не больше N дней.
- * Более старые архивные страницы отдают 200, но получают noindex,follow.
+ * 0 (с 31.12.2026, ТЗ 1905) — архив не индексируется вовсе: страницы отдают
+ * 200 с noindex,follow и в sitemap не попадают (в карте только активные).
  * ЗЕРКАЛО: ARCHIVE_INDEX_WINDOW_DAYS в scripts/seo-prerender.mjs (статика) —
  * менять оба значения одинаково.
  */
-export const ARCHIVE_INDEX_WINDOW_DAYS = 14;
+export const ARCHIVE_INDEX_WINDOW_DAYS = 0;
 
 /** ISO-дата (YYYY-MM-DD) ± N дней */
 export function shiftIsoDays(iso: string, days: number): string {
@@ -73,6 +74,25 @@ export function isArchiveIndexable(
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
   if (iso >= today) return false; // не прошедшее (в т.ч. «снято с афиши»)
   return iso >= shiftIsoDays(today, -ARCHIVE_INDEX_WINDOW_DAYS);
+}
+
+/**
+ * Окно ВИДИМЫХ блоков «Прошедшие события» (город, восстановленные ячейки,
+ * «Похожие события» у архива) — 14 дн, как было при окне индексируемости.
+ * ЗЕРКАЛО: ARCHIVE_BLOCK_WINDOW_DAYS / archiveBlockShowable в
+ * scripts/seo-prerender.mjs. Нужно для признака «тонкая восстановленная
+ * ячейка» (categoryThin): он считает архив в этом окне, не в окне индексации.
+ */
+export const ARCHIVE_BLOCK_WINDOW_DAYS = 14;
+
+export function isArchiveBlockShowable(
+  lastDay: string | null | undefined,
+  today: string = todayIso(),
+): boolean {
+  const iso = (lastDay ?? '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
+  if (iso >= today) return false;
+  return iso >= shiftIsoDays(today, -ARCHIVE_BLOCK_WINDOW_DAYS);
 }
 
 /**
