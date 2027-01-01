@@ -6507,9 +6507,14 @@ function catMonthKeyOf(path, catId, monthKey) {
   return `${path}|${catId}|${monthKey}`;
 }
 
-/** Месяцы батча: горизонт месячных без текущего. */
+/** Месяцы батча «город × категория × месяц»: ВЕСЬ горизонт, включая текущий.
+ *  31.12.2026 (ТЗ 1905): раньше текли месяцы «без текущего» — при смене месяца
+ *  страницы только что начавшегося месяца исчезали из сборки и отдавали 404
+ *  (1 января так пропали 100 URL января: /<city>/<cat>/january-2027/). Теперь
+ *  страницы месяца живут весь месяц, а гистерезис (catmonth-ready.json) держит
+ *  опубликованные ячейки. */
 function catMonthKeys() {
-  return monthHorizonKeys().slice(1);
+  return monthHorizonKeys();
 }
 
 /** Видимый текст SEO-блока (без тегов и скриптов) — для гейта уникальности. */
@@ -9125,9 +9130,10 @@ async function main() {
         const textRu = seoBlockText(blockRu.html);
         let worstRu = 0;
         let worstPeerRu = '';
+        let overRu = 0;
         for (const peer of CATMONTH_TEXTS.get('ru') || []) {
           const sim = textSimilaritySym(textRu, peer.text);
-          if (sim > CATMONTH_SIM_LIMIT) cmPairsOver.ru += 1;
+          if (sim > CATMONTH_SIM_LIMIT) overRu += 1;
           if (sim > worstRu) {
             worstRu = sim;
             worstPeerRu = peer.key;
@@ -9146,6 +9152,9 @@ async function main() {
           );
         } else {
           if (worstRu > cmSimMax.ru) cmSimMax.ru = worstRu;
+          // pairsOver — только по ОПУБЛИКОВАННОМУ набору: пары с пропущенной
+          // (неопубликованной) страницей в отчёт не идут.
+          cmPairsOver.ru += overRu;
           ready.ru = true;
           if (!CATMONTH_TEXTS.has('ru')) CATMONTH_TEXTS.set('ru', []);
           CATMONTH_TEXTS.get('ru').push({ key: cmKey, monthKey: mk, text: textRu });
@@ -9177,9 +9186,10 @@ async function main() {
           const textEn = seoBlockText(blockEn.html);
           let worstEn = 0;
           let worstPeerEn = '';
+          let overEn = 0;
           for (const peer of CATMONTH_TEXTS.get('en') || []) {
             const sim = textSimilaritySym(textEn, peer.text);
-            if (sim > CATMONTH_SIM_LIMIT) cmPairsOver.en += 1;
+            if (sim > CATMONTH_SIM_LIMIT) overEn += 1;
             if (sim > worstEn) {
               worstEn = sim;
               worstPeerEn = peer.key;
@@ -9194,6 +9204,7 @@ async function main() {
             );
           } else {
             if (worstEn > cmSimMax.en) cmSimMax.en = worstEn;
+            cmPairsOver.en += overEn;
             ready.en = true;
             if (!CATMONTH_TEXTS.has('en')) CATMONTH_TEXTS.set('en', []);
             CATMONTH_TEXTS.get('en').push({ key: cmKey, monthKey: mk, text: textEn });
