@@ -1,5 +1,5 @@
 {
- "generated_at": "2027-01-01T10:03:03.987Z",
+ "generated_at": "2027-01-01T13:36:09.038Z",
  "items": {
   "bali|concert|january-2027": {
    "ru": true,
@@ -86,6 +86,11 @@
    "en": true,
    "since": "2027-01-01"
   },
+  "da-nang|party|january-2027": {
+   "ru": true,
+   "en": true,
+   "since": "2027-01-01"
+  },
   "da-nang|theatre|january-2027": {
    "ru": true,
    "en": true,
@@ -116,12 +121,22 @@
    "en": true,
    "since": "2027-01-01"
   },
+  "nha-trang|speaking|january-2027": {
+   "ru": true,
+   "en": true,
+   "since": "2027-01-01"
+  },
   "nha-trang|sport|january-2027": {
    "ru": true,
    "en": true,
    "since": "2027-01-01"
   },
   "nha-trang|theatre|january-2027": {
+   "ru": true,
+   "en": true,
+   "since": "2027-01-01"
+  },
+  "nha-trang|tour|january-2027": {
    "ru": true,
    "en": true,
    "since": "2027-01-01"
@@ -400,6 +415,11 @@
    "ru": true,
    "en": true,
    "since": "2026-12-29"
+  },
+  "paphos|sport|march-2027": {
+   "ru": true,
+   "en": true,
+   "since": "2027-01-01"
   },
   "paphos|theatre|january-2027": {
    "ru": true,
