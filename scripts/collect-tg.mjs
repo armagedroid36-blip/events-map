@@ -159,6 +159,10 @@ export function staleExplicitDate(text) {
 export function parseDate(text) {
   const now = todayLocal();
   let date = null;
+  // Конец диапазона дат «5-8 января» / «5-8.01» (карточка лагеря 3ddbe91c 05–08.01:
+  // сборщик брал из диапазона только начало, end_date оставался null и карточка
+  // печатала однодневное событие). Заполняется ТОЛЬКО из явного диапазона дат.
+  let rangeEnd = null;
 
   // 0) Служебный ярлык «#дата: 18.10» («дата: 18.10.26») — самой надёжной дате поста
   //    отдаём приоритет: человеческая строка («Воскресенье, 17 октября») в афишах
@@ -256,6 +260,45 @@ export function parseDate(text) {
 
   if (!date) return null;
 
+  // Диапазон дат → end_date (карточка 3ddbe91c 05–08.01: сборщик брал из диапазона
+  // только начало, end_date оставался null и карточка печатала однодневное событие).
+  // Ищем диапазон в тексте ЦЕЛИКОМ, независимо от того, какая ветка дала start:
+  // когда дату ставит ярлык «#дата: 05.01», ветка «5-8 января» уже не выполняется.
+  const isoOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const startIso = isoOf(date);
+  const rangeCands = [];
+  const pushRange = (sDay, sMon, eDay, eMon, sYear) => {
+    if (!(sMon >= 1 && sMon <= 12 && eMon >= 1 && eMon <= 12)) return;
+    if (!(sDay >= 1 && sDay <= 31 && eDay >= 1 && eDay <= 31)) return;
+    const s = new Date(sYear, sMon - 1, sDay);
+    const e = new Date(sYear, eMon - 1, eDay);
+    if (eMon < sMon) e.setFullYear(sYear + 1);
+    if (isoOf(s) !== startIso) return;      // диапазон не про эту дату начала
+    if (e <= s) return;
+    if ((e - s) / 86400000 > 60) return;    // «5-8» через полгода — не диапазон события
+    rangeCands.push(e);
+  };
+  const MONTH_RE = 'января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря';
+  // «5-8 января»
+  for (const m of text.matchAll(new RegExp(`(?<![\\d.,])(\\d{1,2})\\s*[-–—]\\s*(\\d{1,2})\\s+(${MONTH_RE})`, 'giu'))) {
+    const mo = MONTHS[m[3].toLowerCase()];
+    pushRange(+m[1], mo, +m[2], mo, date.getFullYear());
+  }
+  // «5-8.01» / «5-8.01.27»
+  for (const m of text.matchAll(/(?<![\d.,])(\d{1,2})\s*[-–—]\s*(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?(?![\d.,])/gu)) {
+    let yy = m[4] ? +m[4] : date.getFullYear();
+    if (m[4] && m[4].length === 2) yy += 2000;
+    pushRange(+m[1], +m[3], +m[2], +m[3], yy);
+  }
+  // «30 января - 2 февраля»
+  for (const m of text.matchAll(new RegExp(`(\\d{1,2})\\s+(${MONTH_RE})\\s*[-–—]\\s*(\\d{1,2})\\s+(${MONTH_RE})`, 'giu'))) {
+    pushRange(+m[1], MONTHS[m[2].toLowerCase()], +m[3], MONTHS[m[4].toLowerCase()], date.getFullYear());
+  }
+  if (rangeCands.length) {
+    rangeCands.sort((a, b) => a - b);
+    rangeEnd = isoOf(rangeCands[0]);
+  }
+
   // Время: «14:00», «11:30», «11-30», «12:00-14:30».
   // Важно: точка (29.08) — это дата, а не время, поэтому разделитель только «:» или «-».
   // Питфол (18.11.2026, карточка 6bddd180 «ночёвка в горах»): диапазон ДАТ «21.11-22.11»
@@ -278,6 +321,7 @@ export function parseDate(text) {
 
   return {
     date: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`,
+    end_date: rangeEnd,
     time,
   };
 }
@@ -1275,7 +1319,11 @@ async function main() {
         // Ночное событие (17:00 → 04:00): конец наступает на СЛЕДУЮЩИЙ день. Без end_date
         // карточка показывает конец раньше начала (кейс 5fbb63f2 Нячанг, 23.10.2026).
         let endDate = null;
-        if (startTime && endTime && endTime < startTime) {
+        if (when.end_date && when.end_date > when.date) {
+          // Явный диапазон дат поста («🗓 5-8 января» → end_date 08.01, карточка 3ddbe91c)
+          endDate = when.end_date;
+        }
+        if (!endDate && startTime && endTime && endTime < startTime) {
           const d = new Date(`${when.date}T00:00:00Z`);
           d.setUTCDate(d.getUTCDate() + 1);
           endDate = d.toISOString().slice(0, 10);
