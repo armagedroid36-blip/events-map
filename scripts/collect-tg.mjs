@@ -652,7 +652,7 @@ export function streetQuery(address, city) {
   return `${street}, ${city}`;
 }
 
-async function geocode(address, city, country, rejectNear) {
+export async function geocode(address, city, country, rejectNear) {
   if (!address) return null;
   // Мусор из Google-ссылок («..., street, ...») ломает поиск Nominatim
   address = address.replace(/,?\s*street\s*,?/gi, ', ').trim();
@@ -676,7 +676,16 @@ async function geocode(address, city, country, rejectNear) {
       queries.push(v);
     }
     for (const qs of queries) {
-      const r = await nominatim(qs, rejectNear);
+      // Гейт «точка далеко от города метки» нужен и здесь: замер 1931 —
+      // «11 Lương Thế Vinh, Дананг, VN» вернуло улицу Lương Thế Vinh в Тамки
+      // (15.586,108.475, 50 км от Дананга) через ЭТУ ветку, а гейт 12 км стоял
+      // только в ветке 1c (уличная форма) ⇒ пин уезжал в чужой город.
+      const r = await nominatim(qs, rejectNear, null, true);
+      if (process.env.GEO_DEBUG) console.log(`[geo-dbg] q=«${qs}» → ${r ? `${r.lat},${r.lng} city=${r.city}` : 'null'}`);
+      if (r && rejectNear && kmBetween(r, rejectNear) > STREET_MAX_KM && !namesLocality(address, r.city)) {
+        console.log(`[гео-далеко] «${qs.slice(0, 60)}» → ${kmBetween(r, rejectNear).toFixed(1)} км (${r.city || '?'}), отброшено`);
+        continue;
+      }
       if (r) return r;
     }
   }
@@ -686,7 +695,11 @@ async function geocode(address, city, country, rejectNear) {
   for (const v of variants) {
     const lv = latinAddr(v);
     if (!lv || lv === v) continue;
-    const r = await nominatim(lv, rejectNear, cc);
+    const r = await nominatim(lv, rejectNear, cc, true);
+    if (r && rejectNear && kmBetween(r, rejectNear) > STREET_MAX_KM && !namesLocality(address, r.city)) {
+      console.log(`[гео-далеко] «${lv.slice(0, 60)}» → ${kmBetween(r, rejectNear).toFixed(1)} км (${r.city || '?'}), отброшено`);
+      continue;
+    }
     if (r) {
       console.log(`[гео-латиница] «${lv.slice(0, 70)}» → ${r.lat},${r.lng}`);
       return r;
@@ -713,10 +726,15 @@ async function geocode(address, city, country, rejectNear) {
     .filter((w) => w.length >= 3 && !STOP_WORDS.has(w.toLowerCase()));
   const name = nameWords.slice(0, 3).join(' ');
   if (name && name !== address) {
-    const r = await nominatim(`${name}, ${city}, ${country}`, rejectNear);
-    if (r) return r;
-    const r2 = await nominatim(`${name}, ${city}`, rejectNear);
-    if (r2) return r2;
+    // Гейт далеко́й точки и здесь: «Lương Thế Vinh, Дананг, VN» → школа в Тханьхоа (400 км).
+    for (const qname of [`${name}, ${city}, ${country}`, `${name}, ${city}`]) {
+      const r = await nominatim(qname, rejectNear, null, true);
+      if (r && rejectNear && kmBetween(r, rejectNear) > STREET_MAX_KM && !namesLocality(address, r.city)) {
+        console.log(`[гео-далеко] «${qname.slice(0, 60)}» → ${kmBetween(r, rejectNear).toFixed(1)} км (${r.city || '?'}), отброшено`);
+        continue;
+      }
+      if (r) return r;
+    }
   }
   return null;
 }
